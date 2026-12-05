@@ -62,13 +62,30 @@ struct UsagePanelView: View {
             Text("All cores")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let cpuTemperatureCaption {
+                Text(cpuTemperatureCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if content.cpuHistory.count >= 2 {
                 LevelSparkline(values: content.cpuHistory)
             }
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(content.cpuPercent == nil ? "CPU, unavailable, All cores" : "CPU, \(cpuText), All cores")
+        .accessibilityLabel(cpuAccessibility)
+    }
+
+    private var cpuTemperatureCaption: String? {
+        DieTemperature.caption(content.cpuTemperature)
+    }
+
+    private var cpuAccessibility: String {
+        var label = content.cpuPercent == nil ? "CPU, unavailable, All cores" : "CPU, \(cpuText), All cores"
+        if let cpuTemperatureCaption {
+            label += ", \(cpuTemperatureCaption)"
+        }
+        return label
     }
 
     private var cpuText: String {
@@ -91,6 +108,11 @@ struct UsagePanelView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if let swapCaption {
+                Text(swapCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if content.memoryHistory.count >= 2 {
                 LevelSparkline(values: content.memoryHistory)
             }
@@ -110,6 +132,10 @@ struct UsagePanelView: View {
         return "\(ByteText.string(used)) of \(ByteText.string(total))"
     }
 
+    private var swapCaption: String? {
+        content.swap?.caption
+    }
+
     private var memoryAccessibility: String {
         guard content.memoryUsed != nil, content.memoryPercent != nil else {
             return "Memory, unavailable"
@@ -117,6 +143,9 @@ struct UsagePanelView: View {
         var parts = ["Memory", memoryPercentText]
         if let memoryDetail {
             parts.append(memoryDetail)
+        }
+        if let swapCaption {
+            parts.append(swapCaption)
         }
         return parts.joined(separator: ", ")
     }
