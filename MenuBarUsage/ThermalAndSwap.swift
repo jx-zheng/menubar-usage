@@ -209,3 +209,64 @@ final class DieTemperatureReader: @unchecked Sendable {
         }
     }
 }
+
+// MARK: - Chart scales
+
+/// Where temperature and swap sit on the CPU and memory charts. Both charts keep their 0–100 %
+/// axis. Temperature is a second line on its own fixed range, and swap is a band along the bottom
+/// of the memory chart, scaled from zero to the swap total. Missing readings stay nil so the
+/// drawing can leave a gap instead of dropping to zero.
+enum ChartScale {
+    /// 20 °C is about room temperature and 100 °C is the throttle region. Idle die temperatures
+    /// then sit around a quarter to half of the chart, above a quiet CPU line.
+    static let temperatureRange: ClosedRange<Double> = 20...100
+    /// Height of the swap band at full swap, in points.
+    static let swapBandHeight: Double = 8
+
+    /// A temperature on the chart's 0...100 axis, clamped to `temperatureRange`.
+    static func temperatureLevel(_ celsius: Double?) -> Double? {
+        guard let celsius, celsius.isFinite else { return nil }
+        let low = temperatureRange.lowerBound
+        let high = temperatureRange.upperBound
+        return (min(max(celsius, low), high) - low) / (high - low) * 100
+    }
+
+    /// Distance from the top of a chart `height` tall for a 0...100 level, clamped.
+    static func y(level: Double, height: Double) -> Double {
+        height * (1 - min(max(level, 0), 100) / 100)
+    }
+
+    /// Horizontal position of sample `index` when `count` samples span `width`.
+    static func x(index: Int, count: Int, width: Double) -> Double {
+        guard count > 1 else { return 0 }
+        return width * Double(index) / Double(count - 1)
+    }
+
+    /// Share of swap in use, 0...1. Nil without a reading or without a swap file.
+    static func swapFraction(_ swap: SwapUsage?) -> Double? {
+        guard let swap, swap.totalBytes > 0 else { return nil }
+        return min(Double(swap.usedBytes) / Double(swap.totalBytes), 1)
+    }
+
+    /// Distance from the top of the chart to the top edge of the swap band.
+    static func swapBandTop(fraction: Double, height: Double, band: Double = swapBandHeight) -> Double {
+        let clamped = fraction.isFinite ? min(max(fraction, 0), 1) : 0
+        return height - clamped * min(max(band, 0), height)
+    }
+
+    /// Index ranges of consecutive readings with at least two points. Only these are drawn.
+    static func runs(_ values: [Double?]) -> [Range<Int>] {
+        var result: [Range<Int>] = []
+        var start: Int?
+        for (index, value) in values.enumerated() {
+            if let value, value.isFinite {
+                if start == nil { start = index }
+            } else if let open = start {
+                if index - open >= 2 { result.append(open..<index) }
+                start = nil
+            }
+        }
+        if let open = start, values.count - open >= 2 { result.append(open..<values.count) }
+        return result
+    }
+}

@@ -10,6 +10,10 @@ struct PanelContent: Equatable {
     var memoryHistory: [Double] = []
     var cpuTemperature: Double?
     var swap: SwapUsage?
+    /// One entry per CPU sample, nil where there was no temperature.
+    var cpuTemperatureHistory: [Double?] = []
+    /// One entry per memory sample: share of swap in use, nil where there was no reading.
+    var swapHistory: [Double?] = []
     var networkDown: Double?
     var networkUp: Double?
     var networkDownHistory: [Double] = []
@@ -45,6 +49,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var memoryHistory: [Double] = []
     @Published private(set) var cpuTemperature: Double?
     @Published private(set) var swap: SwapUsage?
+    @Published private(set) var cpuTemperatureHistory: [Double?] = []
+    @Published private(set) var swapHistory: [Double?] = []
     @Published private(set) var networkDown: Double?
     @Published private(set) var networkUp: Double?
     @Published private(set) var networkDownHistory: [Double] = []
@@ -109,6 +115,8 @@ final class AppModel: ObservableObject {
     private var memorySamples: [Double] = []
     private var cpuTemperatureValue: Double?
     private var swapValue: SwapUsage?
+    private var temperatureSamples: [Double?] = []
+    private var swapSamples: [Double?] = []
     private var networkDownValue: Double?
     private var networkUpValue: Double?
     private var networkDownSamples: [Double] = []
@@ -129,6 +137,8 @@ final class AppModel: ObservableObject {
             memoryHistory: memoryHistory,
             cpuTemperature: cpuTemperature,
             swap: swap,
+            cpuTemperatureHistory: cpuTemperatureHistory,
+            swapHistory: swapHistory,
             networkDown: networkDown,
             networkUp: networkUp,
             networkDownHistory: networkDownHistory,
@@ -510,6 +520,8 @@ final class AppModel: ObservableObject {
         cpuValue = percent
         if let percent {
             SampleHistory.append(percent, to: &cpuSamples, limit: historyLimit)
+            // The temperature line shares the CPU chart, so it keeps one entry per CPU sample.
+            SampleHistory.append(cpuTemperatureValue, to: &temperatureSamples, limit: historyLimit)
         }
         mirrorMachineMetrics()
         refreshStatusItem()
@@ -519,6 +531,7 @@ final class AppModel: ObservableObject {
         memoryValue = reading
         if let percent = reading?.percent {
             SampleHistory.append(percent, to: &memorySamples, limit: historyLimit)
+            SampleHistory.append(ChartScale.swapFraction(swapValue), to: &swapSamples, limit: historyLimit)
         }
         mirrorMachineMetrics()
         refreshStatusItem()
@@ -652,6 +665,8 @@ final class AppModel: ObservableObject {
         if memoryHistory != memorySamples { memoryHistory = memorySamples }
         if cpuTemperature != cpuTemperatureValue { cpuTemperature = cpuTemperatureValue }
         if swap != swapValue { swap = swapValue }
+        if cpuTemperatureHistory != temperatureSamples { cpuTemperatureHistory = temperatureSamples }
+        if swapHistory != swapSamples { swapHistory = swapSamples }
         if networkDown != networkDownValue { networkDown = networkDownValue }
         if networkUp != networkUpValue { networkUp = networkUpValue }
         if networkDownHistory != networkDownSamples { networkDownHistory = networkDownSamples }

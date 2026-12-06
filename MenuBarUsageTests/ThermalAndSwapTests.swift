@@ -204,3 +204,118 @@ final class SensorPanelContentTests: XCTestCase {
         XCTAssertNil(content.swap?.caption)
     }
 }
+
+final class ChartScaleTests: XCTestCase {
+    func testTemperatureMapsTwentyToOneHundredOntoTheFullAxis() {
+        XCTAssertEqual(ChartScale.temperatureLevel(20), 0)
+        XCTAssertEqual(ChartScale.temperatureLevel(100), 100)
+        XCTAssertEqual(ChartScale.temperatureLevel(60), 50)
+        XCTAssertEqual(ChartScale.temperatureLevel(44) ?? .nan, 30, accuracy: 0.0001)
+    }
+
+    func testTemperatureIsClampedToTheRange() {
+        XCTAssertEqual(ChartScale.temperatureLevel(5), 0)
+        XCTAssertEqual(ChartScale.temperatureLevel(-40), 0)
+        XCTAssertEqual(ChartScale.temperatureLevel(130), 100)
+    }
+
+    func testMissingTemperatureHasNoLevel() {
+        XCTAssertNil(ChartScale.temperatureLevel(nil))
+        XCTAssertNil(ChartScale.temperatureLevel(.nan))
+        XCTAssertNil(ChartScale.temperatureLevel(.infinity))
+    }
+
+    func testIdleTemperatureSitsAboveALowCpuLine() {
+        // 44–58 °C against 5–10 % CPU keeps at least 20 points of the axis between the lines.
+        for celsius in stride(from: 44.0, through: 58.0, by: 1) {
+            let level = ChartScale.temperatureLevel(celsius) ?? 0
+            XCTAssertGreaterThanOrEqual(level - 10, 20, "at \(celsius) °C")
+        }
+    }
+
+    func testLevelToY() {
+        XCTAssertEqual(ChartScale.y(level: 0, height: 26), 26)
+        XCTAssertEqual(ChartScale.y(level: 100, height: 26), 0)
+        XCTAssertEqual(ChartScale.y(level: 50, height: 26), 13)
+        XCTAssertEqual(ChartScale.y(level: -20, height: 26), 26)
+        XCTAssertEqual(ChartScale.y(level: 140, height: 26), 0)
+    }
+
+    func testSampleX() {
+        XCTAssertEqual(ChartScale.x(index: 0, count: 30, width: 290), 0)
+        XCTAssertEqual(ChartScale.x(index: 29, count: 30, width: 290), 290)
+        XCTAssertEqual(ChartScale.x(index: 0, count: 1, width: 290), 0)
+    }
+
+    func testSwapFraction() {
+        XCTAssertEqual(ChartScale.swapFraction(SwapUsage(usedBytes: 1, totalBytes: 4)), 0.25)
+        XCTAssertEqual(ChartScale.swapFraction(SwapUsage(usedBytes: 9, totalBytes: 4)), 1)
+        XCTAssertEqual(ChartScale.swapFraction(SwapUsage(usedBytes: 0, totalBytes: 4)), 0)
+        XCTAssertNil(ChartScale.swapFraction(SwapUsage(usedBytes: 0, totalBytes: 0)))
+        XCTAssertNil(ChartScale.swapFraction(nil))
+    }
+
+    func testSwapBandTopUsesTheEightPointBand() {
+        XCTAssertEqual(ChartScale.swapBandHeight, 8)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: 0, height: 26), 26)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: 1, height: 26), 18)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: 0.5, height: 26), 22)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: 3, height: 26), 18)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: -1, height: 26), 26)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: .nan, height: 26), 26)
+        XCTAssertEqual(ChartScale.swapBandTop(fraction: 1, height: 6), 0)
+    }
+
+    func testRunsSkipGapsAndSinglePoints() {
+        XCTAssertEqual(ChartScale.runs([1, 2, nil, 3, 4, 5, nil, 6]), [0..<2, 3..<6])
+        XCTAssertEqual(ChartScale.runs([1, 2, 3]), [0..<3])
+        XCTAssertEqual(ChartScale.runs([nil, 1, nil, 2]), [])
+        XCTAssertEqual(ChartScale.runs([]), [])
+        XCTAssertEqual(ChartScale.runs([nil, nil]), [])
+        XCTAssertEqual(ChartScale.runs([1, .nan, 2, 3]), [2..<4])
+    }
+}
+
+@MainActor
+final class SensorHistoryTests: XCTestCase {
+    func testTemperatureHistoryHasOneEntryPerCpuSample() {
+        let model = AppModel()
+        model.panelDidOpen()
+        model.noteCpuReading(5)
+        model.noteTemperatureReading(47.6)
+        model.noteCpuReading(6)
+        model.noteTemperatureReading(nil)
+        model.noteCpuReading(7)
+        model.noteCpuReading(nil)
+        XCTAssertEqual(model.content.cpuHistory, [5, 6, 7])
+        XCTAssertEqual(model.content.cpuTemperatureHistory, [nil, 48, nil])
+    }
+
+    func testSwapHistoryHasOneEntryPerMemorySample() {
+        let model = AppModel()
+        model.panelDidOpen()
+        model.noteMemoryReading(SystemSampler.Memory(usedBytes: 50, totalBytes: 100))
+        model.noteSwapReading(SwapUsage(usedBytes: 1, totalBytes: 4))
+        model.noteMemoryReading(SystemSampler.Memory(usedBytes: 60, totalBytes: 100))
+        model.noteSwapReading(SwapUsage(usedBytes: 0, totalBytes: 0))
+        model.noteMemoryReading(SystemSampler.Memory(usedBytes: 70, totalBytes: 100))
+        model.noteMemoryReading(nil)
+        XCTAssertEqual(model.content.memoryHistory, [50, 60, 70])
+        XCTAssertEqual(model.content.swapHistory, [nil, 0.25, nil])
+    }
+
+    func testHistoriesKeepTheSharedWindow() {
+        let model = AppModel()
+        model.panelDidOpen()
+        model.noteTemperatureReading(50)
+        model.noteSwapReading(SwapUsage(usedBytes: 2, totalBytes: 4))
+        for value in 0..<40 {
+            model.noteCpuReading(Double(value))
+            model.noteMemoryReading(SystemSampler.Memory(usedBytes: UInt64(value), totalBytes: 100))
+        }
+        XCTAssertEqual(model.content.cpuTemperatureHistory.count, model.content.cpuHistory.count)
+        XCTAssertEqual(model.content.swapHistory.count, model.content.memoryHistory.count)
+        XCTAssertEqual(model.content.cpuTemperatureHistory.count, 30)
+        XCTAssertEqual(Set(model.content.swapHistory.compactMap { $0 }), [0.5])
+    }
+}
