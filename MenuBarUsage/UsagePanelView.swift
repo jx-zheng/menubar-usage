@@ -59,16 +59,41 @@ struct UsagePanelView: View {
                     .font(.callout.weight(.semibold))
                     .monospacedDigit()
             }
-            Text("All cores")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            legendCaption("All cores", swatch: cpuTemperatureCaption == nil ? nil : .line(.accentColor, width: 1.5))
+            if let cpuTemperatureCaption {
+                legendCaption(cpuTemperatureCaption, swatch: .line(SeriesStyle.temperature, width: SeriesStyle.temperatureWidth))
+            }
             if content.cpuHistory.count >= 2 {
                 LevelSparkline(values: content.cpuHistory)
+                    .overlay {
+                        if cpuTemperatureCaption != nil {
+                            TemperatureLine(levels: content.cpuTemperatureHistory.map(ChartScale.temperatureLevel))
+                        }
+                    }
+                    .help(cpuChartHelp)
             }
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(content.cpuPercent == nil ? "CPU, unavailable, All cores" : "CPU, \(cpuText), All cores")
+        .accessibilityLabel(cpuAccessibility)
+    }
+
+    private var cpuTemperatureCaption: String? {
+        DieTemperature.caption(content.cpuTemperature)
+    }
+
+    private var cpuChartHelp: String {
+        guard cpuTemperatureCaption != nil else { return "CPU, all cores, 0–100%." }
+        let range = ChartScale.temperatureRange
+        return "Blue: CPU 0–100%. Orange: average die temperature, scaled \(Int(range.lowerBound))–\(Int(range.upperBound)) °C."
+    }
+
+    private var cpuAccessibility: String {
+        var label = content.cpuPercent == nil ? "CPU, unavailable, All cores" : "CPU, \(cpuText), All cores"
+        if let cpuTemperatureCaption {
+            label += ", \(cpuTemperatureCaption)"
+        }
+        return label
     }
 
     private var cpuText: String {
@@ -87,12 +112,19 @@ struct UsagePanelView: View {
                     .monospacedDigit()
             }
             if let memoryDetail {
-                Text(memoryDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                legendCaption(memoryDetail, swatch: swapCaption == nil ? nil : .line(.accentColor, width: 1.5))
+            }
+            if let swapCaption {
+                legendCaption(swapCaption, swatch: .hatched(SeriesStyle.swap))
             }
             if content.memoryHistory.count >= 2 {
                 LevelSparkline(values: content.memoryHistory)
+                    .overlay {
+                        if swapCaption != nil {
+                            SwapBand(fractions: content.swapHistory)
+                        }
+                    }
+                    .help(memoryChartHelp)
             }
         }
         .padding(.vertical, 8)
@@ -110,6 +142,15 @@ struct UsagePanelView: View {
         return "\(ByteText.string(used)) of \(ByteText.string(total))"
     }
 
+    private var swapCaption: String? {
+        content.swap?.caption
+    }
+
+    private var memoryChartHelp: String {
+        guard swapCaption != nil else { return "Memory in use, 0–100% of RAM." }
+        return "Blue: memory in use, 0–100% of RAM. Purple: swap in use, on its own 0–swap-total scale along the bottom."
+    }
+
     private var memoryAccessibility: String {
         guard content.memoryUsed != nil, content.memoryPercent != nil else {
             return "Memory, unavailable"
@@ -117,6 +158,9 @@ struct UsagePanelView: View {
         var parts = ["Memory", memoryPercentText]
         if let memoryDetail {
             parts.append(memoryDetail)
+        }
+        if let swapCaption {
+            parts.append(swapCaption)
         }
         return parts.joined(separator: ", ")
     }
@@ -128,21 +172,54 @@ struct UsagePanelView: View {
                 Text("Network")
                     .font(.callout.weight(.medium))
                 Spacer(minLength: 8)
-                Text(downLabel)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                Text(upLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                HStack(spacing: 4) {
+                    if showsNetworkChart {
+                        LegendSwatch(style: .line(SeriesStyle.download, width: 1.25))
+                    }
+                    Text(downLabel)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                }
+                HStack(spacing: 4) {
+                    if showsNetworkChart {
+                        LegendSwatch(style: .line(SeriesStyle.upload, width: 1.25))
+                    }
+                    Text(upLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
-            if content.networkDownHistory.count >= 2, content.networkUpHistory.count >= 2 {
+            if showsNetworkChart {
                 DualSparkline(down: content.networkDownHistory, up: content.networkUpHistory)
+                    .help("Green: download. Grey: upload. Both on one scale, up to the recent peak.")
             }
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Network, down \(downLabel), up \(upLabel)")
+    }
+
+    private var showsNetworkChart: Bool {
+        content.networkDownHistory.count >= 2 && content.networkUpHistory.count >= 2
+    }
+
+    /// A caption with an optional line swatch in front, so the caption names its chart line.
+    /// Without a swatch it is the plain caption.
+    @ViewBuilder
+    private func legendCaption(_ text: String, swatch: LegendSwatch.Style?) -> some View {
+        if let swatch {
+            HStack(spacing: 6) {
+                LegendSwatch(style: swatch, width: 18)
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var downLabel: String {
@@ -535,6 +612,137 @@ private struct DualSparkline: View {
             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+    }
+}
+
+/// Colours and widths shared by the chart lines and their legend swatches.
+private enum SeriesStyle {
+    static let temperature = Color.orange
+    static let temperatureWidth: CGFloat = 1.2
+    static let swap = Color.purple
+    static let download = Color.green
+    static let upload = Color.secondary.opacity(0.9)
+}
+
+/// A short sample of a chart line, drawn the way the line is drawn.
+private struct LegendSwatch: View {
+    enum Style {
+        case line(Color, width: CGFloat)
+        case hatched(Color)
+    }
+
+    var style: Style
+    var width: CGFloat = 14
+
+    var body: some View {
+        Canvas { context, size in
+            switch style {
+            case let .line(color, lineWidth):
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: size.height / 2))
+                line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            case let .hatched(color):
+                let rect = CGRect(x: 0, y: size.height * 0.2, width: size.width, height: size.height * 0.8)
+                context.fill(Path(rect), with: .color(color.opacity(0.12)))
+                context.drawLayer { layer in
+                    layer.clip(to: Path(rect))
+                    layer.stroke(hatchLines(in: rect), with: .color(color.opacity(0.5)), style: StrokeStyle(lineWidth: 0.9))
+                }
+                var edge = Path()
+                edge.move(to: CGPoint(x: 0, y: rect.minY))
+                edge.addLine(to: CGPoint(x: size.width, y: rect.minY))
+                context.stroke(edge, with: .color(color), style: StrokeStyle(lineWidth: 1.1))
+            }
+        }
+        .frame(width: width, height: 8)
+        .accessibilityHidden(true)
+    }
+}
+
+private func hatchLines(in rect: CGRect, step: CGFloat = 3) -> Path {
+    var lines = Path()
+    var x = rect.minX - rect.height
+    while x < rect.maxX + rect.height {
+        lines.move(to: CGPoint(x: x, y: rect.maxY))
+        lines.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+        x += step
+    }
+    return lines
+}
+
+/// Temperature drawn over the CPU chart. `levels` are on the chart's 0...100 axis; nil leaves a gap.
+private struct TemperatureLine: View {
+    var levels: [Double?]
+
+    var body: some View {
+        Canvas { context, size in
+            var line = Path()
+            for run in ChartScale.runs(levels) {
+                for index in run {
+                    let point = CGPoint(
+                        x: ChartScale.x(index: index, count: levels.count, width: size.width),
+                        y: ChartScale.y(level: levels[index] ?? 0, height: size.height)
+                    )
+                    if index == run.lowerBound { line.move(to: point) } else { line.addLine(to: point) }
+                }
+            }
+            guard !line.isEmpty else { return }
+            let width = SeriesStyle.temperatureWidth
+            // A halo in the panel colour keeps the thin line readable where it crosses the CPU line.
+            context.stroke(
+                line,
+                with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.85)),
+                style: StrokeStyle(lineWidth: width + 2.2, lineCap: .round, lineJoin: .round)
+            )
+            context.stroke(
+                line,
+                with: .color(SeriesStyle.temperature),
+                style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
+            )
+        }
+        .frame(height: 26)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Swap in use as a hatched band along the bottom of the memory chart, from zero to the swap total.
+private struct SwapBand: View {
+    var fractions: [Double?]
+
+    var body: some View {
+        Canvas { context, size in
+            let color = SeriesStyle.swap
+            let band = CGFloat(ChartScale.swapBandHeight)
+            for run in ChartScale.runs(fractions) {
+                var top = Path()
+                for index in run {
+                    let point = CGPoint(
+                        x: ChartScale.x(index: index, count: fractions.count, width: size.width),
+                        y: ChartScale.swapBandTop(fraction: fractions[index] ?? 0, height: size.height)
+                    )
+                    if index == run.lowerBound { top.move(to: point) } else { top.addLine(to: point) }
+                }
+                let startX = ChartScale.x(index: run.lowerBound, count: fractions.count, width: size.width)
+                let endX = ChartScale.x(index: run.upperBound - 1, count: fractions.count, width: size.width)
+                var area = top
+                area.addLine(to: CGPoint(x: endX, y: size.height))
+                area.addLine(to: CGPoint(x: startX, y: size.height))
+                area.closeSubpath()
+                context.fill(area, with: .color(color.opacity(0.12)))
+                context.drawLayer { layer in
+                    layer.clip(to: area)
+                    layer.stroke(
+                        hatchLines(in: CGRect(x: 0, y: size.height - band, width: size.width, height: band)),
+                        with: .color(color.opacity(0.45)),
+                        style: StrokeStyle(lineWidth: 0.9)
+                    )
+                }
+                context.stroke(top, with: .color(color), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(height: 26)
+        .accessibilityHidden(true)
     }
 }
 

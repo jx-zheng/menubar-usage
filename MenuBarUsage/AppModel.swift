@@ -8,6 +8,12 @@ struct PanelContent: Equatable {
     var memoryUsed: UInt64?
     var memoryTotal: UInt64?
     var memoryHistory: [Double] = []
+    var cpuTemperature: Double?
+    var swap: SwapUsage?
+    /// One entry per CPU sample, nil where there was no temperature.
+    var cpuTemperatureHistory: [Double?] = []
+    /// One entry per memory sample: share of swap in use, nil where there was no reading.
+    var swapHistory: [Double?] = []
     var networkDown: Double?
     var networkUp: Double?
     var networkDownHistory: [Double] = []
@@ -41,6 +47,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var cpuHistory: [Double] = []
     @Published private(set) var memory: SystemSampler.Memory?
     @Published private(set) var memoryHistory: [Double] = []
+    @Published private(set) var cpuTemperature: Double?
+    @Published private(set) var swap: SwapUsage?
+    @Published private(set) var cpuTemperatureHistory: [Double?] = []
+    @Published private(set) var swapHistory: [Double?] = []
     @Published private(set) var networkDown: Double?
     @Published private(set) var networkUp: Double?
     @Published private(set) var networkDownHistory: [Double] = []
@@ -92,6 +102,9 @@ final class AppModel: ObservableObject {
     private var lastBatterySample = Date.distantPast
     private var lastDiskSample = Date.distantPast
     private var diskReadInFlight = false
+    private var lastSensorSample: Date?
+    private var temperatureReadInFlight = false
+    private lazy var dieReader = DieTemperatureReader()
     private var notificationTokens: [NSObjectProtocol] = []
     private var resumeContinuations: [CheckedContinuation<Void, Never>] = []
     private var sleepers: [SleepBox] = []
@@ -100,6 +113,10 @@ final class AppModel: ObservableObject {
     private var cpuSamples: [Double] = []
     private var memoryValue: SystemSampler.Memory?
     private var memorySamples: [Double] = []
+    private var cpuTemperatureValue: Double?
+    private var swapValue: SwapUsage?
+    private var temperatureSamples: [Double?] = []
+    private var swapSamples: [Double?] = []
     private var networkDownValue: Double?
     private var networkUpValue: Double?
     private var networkDownSamples: [Double] = []
@@ -118,6 +135,10 @@ final class AppModel: ObservableObject {
             memoryUsed: memory?.usedBytes,
             memoryTotal: memory?.totalBytes,
             memoryHistory: memoryHistory,
+            cpuTemperature: cpuTemperature,
+            swap: swap,
+            cpuTemperatureHistory: cpuTemperatureHistory,
+            swapHistory: swapHistory,
             networkDown: networkDown,
             networkUp: networkUp,
             networkDownHistory: networkDownHistory,
@@ -169,6 +190,7 @@ final class AppModel: ObservableObject {
                 self.recordNetwork()
                 self.recordDisk()
                 self.recordBattery(force: false)
+                self.recordSensors()
                 let interval = UsageSchedule.systemInterval(panelOpen: self.panelVisible, firstSample: first)
                 first = false
                 let generation = self.sleepGeneration
@@ -220,6 +242,7 @@ final class AppModel: ObservableObject {
         // Capacity is sampled slowly. Opening the panel takes a fresh reading.
         if started {
             recordDisk(force: true)
+            recordSensors(force: true)
         }
         // Consent can keep an older `updatedAt` from the last success.
         // A blob that already failed to open, and a rejected paste, wait for the cadence.
@@ -497,6 +520,8 @@ final class AppModel: ObservableObject {
         cpuValue = percent
         if let percent {
             SampleHistory.append(percent, to: &cpuSamples, limit: historyLimit)
+            // The temperature line shares the CPU chart, so it keeps one entry per CPU sample.
+            SampleHistory.append(cpuTemperatureValue, to: &temperatureSamples, limit: historyLimit)
         }
         mirrorMachineMetrics()
         refreshStatusItem()
@@ -506,6 +531,7 @@ final class AppModel: ObservableObject {
         memoryValue = reading
         if let percent = reading?.percent {
             SampleHistory.append(percent, to: &memorySamples, limit: historyLimit)
+            SampleHistory.append(ChartScale.swapFraction(swapValue), to: &swapSamples, limit: historyLimit)
         }
         mirrorMachineMetrics()
         refreshStatusItem()
@@ -557,6 +583,47 @@ final class AppModel: ObservableObject {
         mirrorMachineMetrics()
     }
 
+    /// Swap is one cheap sysctl. The CPU die temperature reads a handful of HID sensors, so it hops
+    /// off the main thread. Both run on every sample while the panel is open and about every 30 s
+    /// while it is closed, so the next open already has a value.
+    private func recordSensors(force: Bool = false) {
+        let now = Date()
+        let elapsed = lastSensorSample.map { now.timeIntervalSince($0) }
+        if !force, !UsageSchedule.sensorsDue(panelVisible: panelVisible, secondsSinceLastRead: elapsed) { return }
+        lastSensorSample = now
+        noteSwapReading(SwapSampler.read())
+        guard !temperatureReadInFlight else { return }
+        temperatureReadInFlight = true
+        let reader = dieReader
+        Task { @MainActor [weak self] in
+            let reading = await Task.detached(priority: .utility) {
+                reader.read()
+            }.value
+            self?.applyTemperatureReading(reading)
+        }
+    }
+
+    private func applyTemperatureReading(_ reading: Double?) {
+        temperatureReadInFlight = false
+        noteTemperatureReading(reading)
+    }
+
+    /// A missing reading clears the value, which hides the temperature line.
+    func noteTemperatureReading(_ reading: Double?) {
+        // The caption shows whole degrees, so a sub-degree change does not rebuild the panel.
+        let next = reading.flatMap { DieTemperature.isPlausible($0) ? $0.rounded() : nil }
+        guard cpuTemperatureValue != next else { return }
+        cpuTemperatureValue = next
+        mirrorMachineMetrics()
+    }
+
+    /// A missing reading clears the value, which hides the swap line.
+    func noteSwapReading(_ reading: SwapUsage?) {
+        guard swapValue != reading else { return }
+        swapValue = reading
+        mirrorMachineMetrics()
+    }
+
     /// Power-source notifications (`force`) re-read immediately so percent, source,
     /// and minutes stay current. Inside the 30s window a watts-only change keeps
     /// the last good rate until the next cadence sample.
@@ -596,6 +663,10 @@ final class AppModel: ObservableObject {
         if cpuHistory != cpuSamples { cpuHistory = cpuSamples }
         if memory != memoryValue { memory = memoryValue }
         if memoryHistory != memorySamples { memoryHistory = memorySamples }
+        if cpuTemperature != cpuTemperatureValue { cpuTemperature = cpuTemperatureValue }
+        if swap != swapValue { swap = swapValue }
+        if cpuTemperatureHistory != temperatureSamples { cpuTemperatureHistory = temperatureSamples }
+        if swapHistory != swapSamples { swapHistory = swapSamples }
         if networkDown != networkDownValue { networkDown = networkDownValue }
         if networkUp != networkUpValue { networkUp = networkUpValue }
         if networkDownHistory != networkDownSamples { networkDownHistory = networkDownSamples }
