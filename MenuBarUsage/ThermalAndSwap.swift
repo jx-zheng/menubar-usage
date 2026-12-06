@@ -11,16 +11,20 @@ struct SensorReading: Equatable, Sendable {
 
 /// Picks the CPU die sensors out of the HID sensor list and averages them.
 enum DieTemperature {
-    /// Apple silicon names its CPU die sensors "PMU tdie1", "PMU tdie2" and so on. The calibration
-    /// sensors ("PMU tcal") sit at a fixed value and every other sensor (battery, NAND, charger,
-    /// device) is not the CPU, so only the tdie names count.
-    static let sensorPrefix = "PMU tdie"
+    /// Apple silicon names its die sensors "PMU tdie1", "PMU tdie2" and so on, and Macs with a
+    /// second power manager add "PMU2 tdie1" and up. The calibration sensors ("PMU tcal") sit at a
+    /// fixed value and every other sensor (battery, NAND, charger, device) is not the die, so only
+    /// the tdie names count.
+    static let sensorPrefix = "tdie"
 
     /// Readings outside this range are sensor glitches or placeholders, not temperatures.
     static let validRange: ClosedRange<Double> = 0...150
 
+    /// "PMU tdie3" and "PMU2 tdie3" qualify. "PMU tcal", "PMU tdev1" and "PMUX tdie1" do not.
     static func isDieSensor(_ name: String) -> Bool {
-        name.hasPrefix(sensorPrefix)
+        let parts = name.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0].hasPrefix("PMU"), parts[1].hasPrefix(sensorPrefix) else { return false }
+        return parts[0].dropFirst(3).allSatisfy(\.isNumber)
     }
 
     static func isPlausible(_ celsius: Double) -> Bool {

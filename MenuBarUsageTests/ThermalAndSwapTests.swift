@@ -21,6 +21,42 @@ final class DieTemperatureTests: XCTestCase {
         XCTAssertEqual(average ?? .nan, 52, accuracy: 0.0001)
     }
 
+    func testIncludesTheSecondPowerManagerDieSensors() {
+        let average = DieTemperature.average([
+            reading("PMU tdie1", 50),
+            reading("PMU tdie2", 52),
+            reading("PMU2 tdie1", 56),
+            reading("PMU2 tdie2", 58),
+            reading("PMU2 tcal", 45),
+            reading("PMU2 tdev1", 30),
+            reading("PMU2 TR1l", 33),
+        ])
+        XCTAssertEqual(average ?? .nan, 54, accuracy: 0.0001)
+    }
+
+    func testDieSensorNames() {
+        XCTAssertTrue(DieTemperature.isDieSensor("PMU tdie1"))
+        XCTAssertTrue(DieTemperature.isDieSensor("PMU tdie10"))
+        XCTAssertTrue(DieTemperature.isDieSensor("PMU2 tdie1"))
+        XCTAssertFalse(DieTemperature.isDieSensor("PMU tcal"))
+        XCTAssertFalse(DieTemperature.isDieSensor("PMU2 tcal"))
+        XCTAssertFalse(DieTemperature.isDieSensor("PMU tdev1"))
+        XCTAssertFalse(DieTemperature.isDieSensor("PMUX tdie1"))
+        XCTAssertFalse(DieTemperature.isDieSensor("tdie1"))
+        XCTAssertFalse(DieTemperature.isDieSensor("NAND tdie1"))
+        XCTAssertFalse(DieTemperature.isDieSensor("PMU"))
+    }
+
+    func testZeroIsNoDataForEitherPowerManager() {
+        let average = DieTemperature.average([
+            reading("PMU tdie1", 0),
+            reading("PMU2 tdie1", 0),
+            reading("PMU2 tdie2", 48),
+        ])
+        XCTAssertEqual(average ?? .nan, 48, accuracy: 0.0001)
+        XCTAssertNil(DieTemperature.average([reading("PMU tdie1", 0), reading("PMU2 tdie1", 0)]))
+    }
+
     func testDropsNonFiniteAndOutOfRangeValues() {
         let average = DieTemperature.average([
             reading("PMU tdie1", 60),
