@@ -7,6 +7,8 @@ struct UsagePanelView: View {
 
     @State private var pastedToken = ""
     @State private var pasteNote: String?
+    @AppStorage("aiGrokExpanded") private var grokExpanded = false
+    @AppStorage("aiAntigravityExpanded") private var antigravityExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -354,11 +356,10 @@ struct UsagePanelView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else {
-                ForEach(content.rows) { row in
-                    usageRow(row)
-                }
+            } else if !content.rows.isEmpty {
+                grokGroup
             }
+            antigravitySection
             tokenControls
         }
         .padding(.top, 12)
@@ -467,33 +468,260 @@ struct UsagePanelView: View {
         }
     }
 
-    private func usageRow(_ row: UsageRow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    // MARK: Grok and Antigravity groups
+
+    private static let chevronGutter: CGFloat = 14
+
+    private func groupHeader(
+        title: String,
+        hint: String?,
+        percentText: String,
+        tint: Color,
+        expanded: Binding<Bool>
+    ) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.18)) { expanded.wrappedValue.toggle() }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
+                    .frame(width: Self.chevronGutter, alignment: .leading)
+                Text(title)
+                    .font(.callout)
+                if let hint {
+                    Text(hint)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 6)
+                }
+                Spacer(minLength: 8)
+                Text(percentText)
+                    .font(.callout.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(percentText)")
+        .accessibilityHint(expanded.wrappedValue ? "Collapse" : "Expand")
+    }
+
+    private func groupBox<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            content()
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.white.opacity(0.045))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.05), lineWidth: 0.5)
+        )
+        .padding(.leading, Self.chevronGutter)
+        .padding(.top, 3)
+    }
+
+    private var grokGroup: some View {
+        let rows = GrokGroup.ordered(content.rows)
+        let top = GrokGroup.pressure(rows)
+        let tint = top?.percent.map { UsageBar.tint(for: $0) } ?? Color.primary
+        return VStack(alignment: .leading, spacing: 4) {
+            groupHeader(
+                title: "Grok",
+                hint: GrokGroup.hint(count: rows.count),
+                percentText: top?.percentText ?? "—",
+                tint: tint,
+                expanded: $grokExpanded
+            )
+            if grokExpanded {
+                groupBox {
+                    ForEach(rows) { row in
+                        grokChild(row)
+                    }
+                }
+            } else if let top {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let percent = top.percent, !top.unlimited {
+                        UsageBar(percent: percent)
+                    }
+                    Text(GrokGroup.collapsedLine(top))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.leading, Self.chevronGutter)
+            }
+        }
+    }
+
+    private func grokChild(_ row: UsageRow) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.title)
-                    .font(.callout)
+                    .font(.system(size: 11))
                 Spacer(minLength: 8)
                 Text(row.percentText)
-                    .font(.callout.weight(.medium))
+                    .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(row.percent.map { UsageBar.tint(for: $0) } ?? Color.primary)
             }
             if !row.detail.isEmpty {
                 Text(row.detail)
-                    .font(.caption)
+                    .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let percent = row.percent, !row.unlimited {
-                UsageBar(percent: percent)
+                UsageBar(percent: percent, height: 4)
             }
             if let reset = row.resetsAt {
                 Text(ResetText.line(for: reset))
-                    .font(.caption2)
+                    .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var antigravitySection: some View {
+        switch content.antigravity {
+        case .none, .notInstalled?:
+            EmptyView()
+        case .pools(let pools)? where !pools.isEmpty:
+            antigravityGroup(pools)
+        case let reading?:
+            antigravityMissing(AntigravityPresenter.statusText(reading) ?? "Antigravity usage didn't load.")
+        }
+    }
+
+    private func antigravityMissing(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Color.clear.frame(width: Self.chevronGutter, height: 1)
+                Text("Antigravity")
+                    .font(.callout)
+                Spacer(minLength: 8)
+                Text("—")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Text(message)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .padding(.leading, Self.chevronGutter)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func antigravityGroup(_ pools: [AntigravityPool]) -> some View {
+        let top = AntigravityPresenter.pressure(pools)
+        let percent = top?.bucket.percentUsed
+        return VStack(alignment: .leading, spacing: 4) {
+            groupHeader(
+                title: "Antigravity",
+                hint: GrokGroup.hint(count: pools.count),
+                percentText: AntigravityPresenter.percentText(percent),
+                tint: percent.map { UsageBar.tint(for: $0) } ?? Color.primary,
+                expanded: $antigravityExpanded
+            )
+            if antigravityExpanded {
+                groupBox {
+                    antigravityLegend
+                    ForEach(pools) { pool in
+                        antigravityPool(pool)
+                    }
+                }
+            } else if let top {
+                VStack(alignment: .leading, spacing: 4) {
+                    UsageBar(percent: top.bucket.percentUsed ?? 0)
+                    Text(AntigravityPresenter.collapsedLine(top))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                .padding(.leading, Self.chevronGutter)
+            }
+        }
+    }
+
+    private var antigravityLegend: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2.5).fill(Color.green).frame(width: 14, height: 5)
+                    Text("5-hour limit")
+                }
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color.green.opacity(0.55)).frame(width: 14, height: 3)
+                    Text("Weekly limit")
+                }
+            }
+            .font(.system(size: 9.5))
+            .foregroundStyle(.secondary)
+            Divider().opacity(0.5)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func antigravityPool(_ pool: AntigravityPool) -> some View {
+        let fiveHour = pool.fiveHour?.percentUsed
+        let weekly = pool.weekly?.percentUsed
+        let resetLine = AntigravityPresenter.resetLine(pool)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(pool.name)
+                    .font(.system(size: 11.5, weight: .medium))
+                Spacer(minLength: 8)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(AntigravityPresenter.percentText(fiveHour))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(fiveHour.map { UsageBar.tint(for: $0) } ?? Color.secondary)
+                    Text("5h").font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                    Text("·").font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                    Text(AntigravityPresenter.percentText(weekly))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Self.weeklyText(weekly))
+                    Text("wk").font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                }
+                .monospacedDigit()
+            }
+            UsageBar(percent: fiveHour ?? 0, height: 6)
+                .padding(.top, 5)
+            UsageBar(percent: weekly ?? 0, height: 3, fill: Self.weeklyFill(weekly))
+                .padding(.top, 2)
+            if !resetLine.isEmpty {
+                Text(resetLine)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .padding(.top, 4)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func weeklyText(_ percent: Double?) -> Color {
+        guard let percent else { return .secondary }
+        if percent >= 90 { return .red }
+        if percent >= 75 { return .orange }
+        return Color(red: 0xb8 / 255, green: 0xb8 / 255, blue: 0xbd / 255)
+    }
+
+    private static func weeklyFill(_ percent: Double?) -> Color {
+        let percent = percent ?? 0
+        if percent >= 90 { return Color.red.opacity(0.7) }
+        if percent >= 75 { return Color.orange.opacity(0.7) }
+        return Color.green.opacity(0.55)
     }
 
     private func sectionTitle(_ title: String) -> some View {
@@ -555,6 +783,9 @@ enum ResetText {
 
 struct UsageBar: View {
     var percent: Double
+    var height: CGFloat = 7
+    /// Overrides the green/orange/red tint.
+    var fill: Color?
 
     var body: some View {
         GeometryReader { geo in
@@ -564,12 +795,12 @@ struct UsageBar: View {
                     .fill(Color.primary.opacity(0.10))
                 if fraction > 0 {
                     Capsule()
-                        .fill(Self.tint(for: percent))
-                        .frame(width: max(6, geo.size.width * fraction))
+                        .fill(fill ?? Self.tint(for: percent))
+                        .frame(width: max(min(6, height), geo.size.width * fraction))
                 }
             }
         }
-        .frame(height: 7)
+        .frame(height: height)
         .accessibilityHidden(true)
     }
 
@@ -793,12 +1024,24 @@ private struct LevelSparkline: View {
             planName: "Pro+",
             rows: [
                 UsageRow(id: "grok", title: "Grok Bot", detail: "", percent: 12.7, resetsAt: Date().addingTimeInterval(3 * 86_400)),
-                UsageRow(id: "cursor", title: "Cursor models", detail: "", percent: 34.4, resetsAt: Date().addingTimeInterval(8 * 86_400)),
+                UsageRow(id: "cursor", title: "Grok Build models", detail: "", percent: 34.4, resetsAt: Date().addingTimeInterval(8 * 86_400)),
                 UsageRow(id: "other", title: "Other models", detail: "", percent: 0, resetsAt: Date().addingTimeInterval(8 * 86_400))
             ],
             isRefreshing: false,
-            sessionLabel: "Cursor",
-            hasPastedToken: false
+            sessionLabel: "Grok Build",
+            hasPastedToken: false,
+            antigravity: .pools([
+                AntigravityPool(
+                    id: "gemini", name: "Gemini models", shortName: "Gemini",
+                    fiveHour: AntigravityBucket(window: .fiveHour, percentUsed: 78, resetsAt: Date().addingTimeInterval(12_000)),
+                    weekly: AntigravityBucket(window: .weekly, percentUsed: 46, resetsAt: Date().addingTimeInterval(4 * 86_400))
+                ),
+                AntigravityPool(
+                    id: "third-party", name: "Claude & GPT models", shortName: "Claude & GPT",
+                    fiveHour: AntigravityBucket(window: .fiveHour, percentUsed: 0, resetsAt: nil),
+                    weekly: AntigravityBucket(window: .weekly, percentUsed: 0, resetsAt: nil)
+                )
+            ])
         ),
         actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {}, saveToken: { _ in nil }, forgetToken: {})
     )
@@ -836,7 +1079,8 @@ private struct LevelSparkline: View {
             rows: [],
             authMessage: "Cursor is not signed in on this Mac.",
             isRefreshing: false,
-            hasPastedToken: false
+            hasPastedToken: false,
+            antigravity: .notRunning
         ),
         actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {}, saveToken: { _ in nil }, forgetToken: {})
     )
