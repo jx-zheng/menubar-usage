@@ -275,7 +275,6 @@ final class GrokGroupTests: XCTestCase {
     }
 
     func testCursorDatabaseLabelIsGrokBuild() {
-        XCTAssertEqual(SessionSource.cursorDatabase.label, "Grok Build")
-        XCTAssertEqual(SessionSource.keychain.label, "Keychain")
+        XCTAssertEqual(SessionCredential.label, "Grok Build")
     }
 }

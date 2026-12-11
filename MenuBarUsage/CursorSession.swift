@@ -16,13 +16,13 @@ enum AuthFailure: Error, Equatable {
         case .expired:
             return "The Cursor session on this Mac has expired. Open Cursor and sign in again."
         case .encrypted:
-            return "Cursor saved an encrypted session and the Keychain key did not open it. Open Cursor and sign in again, or paste a session token."
+            return "Cursor saved an encrypted session and the Keychain key did not open it. Open Cursor and sign in again."
         case .keychain:
-            return "Cursor locked this session in the login Keychain. Click Refresh and allow access to Cursor Safe Storage, or paste a session token."
+            return "Cursor locked this session in the login Keychain. Click Refresh and allow access to Cursor Safe Storage."
         case .unreadable:
             return "Cursor's session database could not be read."
         case .rejected:
-            return "Cursor rejected this session. Open Cursor and sign in again, or paste a new token."
+            return "Cursor rejected this session. Open Cursor and sign in again."
         }
     }
 
@@ -38,21 +38,11 @@ enum AuthFailure: Error, Equatable {
     }
 }
 
-enum SessionSource: String, Equatable {
-    case keychain
-    case cursorDatabase
-
-    var label: String {
-        switch self {
-        case .keychain: return "Keychain"
-        case .cursorDatabase: return "Grok Build"
-        }
-    }
-}
-
 struct SessionCredential: Equatable {
+    /// Footer label. The only session source is Cursor's local database.
+    static let label = "Grok Build"
+
     var cookie: String
-    var source: SessionSource
 }
 
 enum JWTClaims {
@@ -107,132 +97,9 @@ enum SessionCookie {
         }
         return "\(userId)%3A%3A\(trimmed)"
     }
-
-    static func normalizePasted(_ raw: String) -> String? {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
-            value = String(value.dropFirst().dropLast())
-        }
-        let prefix = "WorkosCursorSessionToken="
-        if value.lowercased().hasPrefix(prefix.lowercased()) {
-            value = String(value.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let range = value.range(of: "%3A%3A", options: .caseInsensitive) {
-            value.replaceSubrange(range, with: "::")
-        }
-        if let range = value.range(of: "::") {
-            let user = String(value[..<range.lowerBound])
-            let token = String(value[range.upperBound...])
-            guard user.contains("user_"), token.split(separator: ".").count >= 3 else { return nil }
-            if JWTClaims.decode(token)?.isExpired == true { return nil }
-            return "\(user)%3A%3A\(token)"
-        }
-        return Self.value(fromJWT: value)
-    }
-}
-
-enum KeychainTokenStore {
-    static let service = "com.jxzheng.menubar-usage.session"
-    static let account = "WorkosCursorSessionToken"
-
-    private static var hasCache = false
-    private static var cached: String?
-
-    static func read() -> String? {
-        if hasCache { return cached }
-        let (status, value) = readKeychain()
-        // A denied prompt or a locked-item error is not "no token". Leave it uncached.
-        guard status == errSecSuccess || status == errSecItemNotFound else { return nil }
-        cached = value
-        hasCache = true
-        return cached
-    }
-
-    /// Drops the in-memory copy so the next read hits the Keychain.
-    /// Used on launch misses, rejection, and when the JWT is near expiry.
-    static func invalidateCache() {
-        hasCache = false
-        cached = nil
-    }
-
-    static func save(_ value: String) -> Bool {
-        let data = Data(value.utf8)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        let attributes: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ]
-        let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if update == errSecSuccess {
-            cached = value
-            hasCache = true
-            return true
-        }
-        guard update == errSecItemNotFound else {
-            invalidateCache()
-            return false
-        }
-        var insert = query
-        attributes.forEach { insert[$0.key] = $0.value }
-        let saved = SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
-        if saved {
-            cached = value
-            hasCache = true
-        } else {
-            invalidateCache()
-        }
-        return saved
-    }
-
-    static func delete() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        let status = SecItemDelete(query as CFDictionary)
-        if status == errSecSuccess || status == errSecItemNotFound {
-            cached = nil
-            hasCache = true
-        } else {
-            invalidateCache()
-        }
-    }
-
-    private static func readKeychain() -> (OSStatus, String?) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return (status, nil) }
-        let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let text, !text.isEmpty else { return (status, nil) }
-        return (status, text)
-    }
 }
 
 enum SessionCredentialFreshness {
-    /// Re-read the Keychain and Cursor's database this long before `exp`.
-    static let leadTime: TimeInterval = 5 * 60
-
-    static func isNearExpiry(_ cookie: String, now: Date = Date(), lead: TimeInterval = leadTime) -> Bool {
-        guard let expires = expiration(of: cookie) else { return false }
-        return expires.timeIntervalSince(now) <= lead
-    }
-
-    static func expiration(of cookie: String) -> Date? {
-        JWTClaims.decode(jwt(in: cookie))?.expiresAt
-    }
-
     /// Stable across token rotation. Prefers the `user_` id inside `sub`.
     static func userIdentity(of cookie: String) -> String? {
         guard let claims = JWTClaims.decode(jwt(in: cookie)) else { return nil }
@@ -402,13 +269,6 @@ enum CursorDatabase {
 }
 
 enum SessionResolver {
-    static func keychainCredential() -> SessionCredential? {
-        guard let stored = KeychainTokenStore.read(), let cookie = SessionCookie.normalizePasted(stored) else {
-            return nil
-        }
-        return SessionCredential(cookie: cookie, source: .keychain)
-    }
-
     static func databaseCredential(
         home: URL? = nil,
         secrets: ((String, String) -> SafeStorageSecret)? = nil
@@ -422,7 +282,7 @@ enum SessionResolver {
         switch outcome {
         case let .token(jwt):
             guard let cookie = SessionCookie.value(fromJWT: jwt) else { return .failure(.expired) }
-            return .success(SessionCredential(cookie: cookie, source: .cursorDatabase))
+            return .success(SessionCredential(cookie: cookie))
         case .expired:
             return .failure(.expired)
         case .encrypted:
@@ -434,16 +294,5 @@ enum SessionResolver {
         case .missing:
             return .failure(.missing)
         }
-    }
-
-    static func resolve(
-        allowKeychain: Bool = true,
-        home: URL? = nil,
-        secrets: ((String, String) -> SafeStorageSecret)? = nil
-    ) -> Result<SessionCredential, AuthFailure> {
-        if allowKeychain, let pasted = keychainCredential() {
-            return .success(pasted)
-        }
-        return databaseCredential(home: home, secrets: secrets)
     }
 }

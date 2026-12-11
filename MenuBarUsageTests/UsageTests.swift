@@ -297,19 +297,6 @@ final class UsageScheduleTests: XCTestCase {
 }
 
 final class SessionFreshnessTests: XCTestCase {
-    func testNearExpiryForcesAnotherResolve() {
-        let soon = Self.jwt(subject: "google-oauth2|user_TEST", expiresAt: Date().addingTimeInterval(4 * 60))
-        let later = Self.jwt(subject: "google-oauth2|user_TEST", expiresAt: Date().addingTimeInterval(30 * 60))
-        XCTAssertTrue(SessionCredentialFreshness.isNearExpiry("user_TEST%3A%3A\(soon)"))
-        XCTAssertFalse(SessionCredentialFreshness.isNearExpiry("user_TEST%3A%3A\(later)"))
-        XCTAssertFalse(SessionCredentialFreshness.isNearExpiry("not-a-token"))
-        XCTAssertEqual(
-            SessionCredentialFreshness.expiration(of: "user_TEST::\(later)")?.timeIntervalSince1970 ?? 0,
-            Date().addingTimeInterval(30 * 60).timeIntervalSince1970,
-            accuracy: 1
-        )
-    }
-
     func testPlanOwnerStaysPutWhenTheSameUserRotatesTokens() {
         let first = Self.jwt(subject: "google-oauth2|user_ONE", expiresAt: Date().addingTimeInterval(3_600))
         let rotated = Self.jwt(subject: "google-oauth2|user_ONE", expiresAt: Date().addingTimeInterval(7_200))
@@ -435,14 +422,11 @@ final class SessionCookieTests: XCTestCase {
         XCTAssertNil(SessionCookie.value(fromJWT: jwt))
     }
 
-    func testPastedCookieAndBareJWTNormalize() {
-        let jwt = Self.jwt(subject: "google-oauth2|user_TEST", expiresAt: Date().addingTimeInterval(3_600))
-        XCTAssertEqual(
-            SessionCookie.normalizePasted("WorkosCursorSessionToken=user_TEST%3A%3A\(jwt)"),
-            "user_TEST%3A%3A\(jwt)"
-        )
-        XCTAssertEqual(SessionCookie.normalizePasted("  \(jwt)\n"), "user_TEST%3A%3A\(jwt)")
-        XCTAssertNil(SessionCookie.normalizePasted("not a token"))
+    func testSignInMessagesDoNotOfferAPastedToken() {
+        let failures: [AuthFailure] = [.missing, .expired, .encrypted, .keychain, .unreadable, .rejected]
+        for failure in failures {
+            XCTAssertFalse(failure.message.localizedCaseInsensitiveContains("paste"), "\(failure)")
+        }
     }
 
     func testReadsTokenFromCursorDatabase() throws {
@@ -463,8 +447,7 @@ final class SessionCookieTests: XCTestCase {
         }
         XCTAssertEqual(value, jwt)
         XCTAssertFalse(asked)
-        let credential = try XCTUnwrap(try? SessionResolver.resolve(allowKeychain: false, home: root).get())
-        XCTAssertEqual(credential.source, .cursorDatabase)
+        let credential = try XCTUnwrap(try? SessionResolver.databaseCredential(home: root).get())
         XCTAssertTrue(credential.cookie.hasPrefix("user_TEST%3A%3A"))
     }
 
@@ -501,11 +484,10 @@ final class SessionCookieTests: XCTestCase {
     func testSealedDatabaseUnlocksWithCursorKey() throws {
         let root = try Self.makeHome(token: Self.sealedVector)
         defer { try? FileManager.default.removeItem(at: root) }
-        let credential = try XCTUnwrap(try? SessionResolver.resolve(allowKeychain: false, home: root, secrets: { service, account in
+        let credential = try XCTUnwrap(try? SessionResolver.databaseCredential(home: root, secrets: { service, account in
             guard service == "Cursor Safe Storage", account == "Cursor Key" else { return .missing }
             return .secret(Data(Self.vectorPassword.utf8))
         }).get())
-        XCTAssertEqual(credential.source, .cursorDatabase)
         XCTAssertTrue(credential.cookie.hasPrefix("user_TEST%3A%3A"))
         XCTAssertTrue(credential.cookie.hasSuffix(Self.vectorJWT))
     }
@@ -526,14 +508,14 @@ final class SessionCookieTests: XCTestCase {
     func testSealedDatabaseWithoutConsentStaysEmpty() throws {
         let root = try Self.makeHome(token: Self.sealedVector)
         defer { try? FileManager.default.removeItem(at: root) }
-        let result = SessionResolver.resolve(allowKeychain: false, home: root, secrets: { _, _ in .needsConsent })
+        let result = SessionResolver.databaseCredential(home: root, secrets: { _, _ in .needsConsent })
         XCTAssertEqual(result, .failure(.keychain))
     }
 
     func testWrongSafeStoragePasswordDoesNotInventASession() throws {
         let root = try Self.makeHome(token: Self.sealedVector)
         defer { try? FileManager.default.removeItem(at: root) }
-        let result = SessionResolver.resolve(allowKeychain: false, home: root, secrets: { _, _ in
+        let result = SessionResolver.databaseCredential(home: root, secrets: { _, _ in
             .secret(Data("wrong-password".utf8))
         })
         XCTAssertEqual(result, .failure(.encrypted))
