@@ -31,7 +31,7 @@ final class UsagePresenterTests: XCTestCase {
         XCTAssertEqual(presentation.rows[2].resetsAt, cycleEnd)
         XCTAssertFalse(UsagePresenter.sharesPool(facts))
         XCTAssertEqual(presentation.rows[0].title, "Grok Bot")
-        XCTAssertEqual(presentation.rows[1].title, "Cursor models")
+        XCTAssertEqual(presentation.rows[1].title, "Grok Build models")
         XCTAssertEqual(presentation.rows[2].title, "Other models")
         XCTAssertNil(presentation.note)
     }

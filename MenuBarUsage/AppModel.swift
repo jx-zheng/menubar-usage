@@ -29,6 +29,8 @@ struct PanelContent: Equatable {
     var isRefreshing = false
     var sessionLabel: String?
     var hasPastedToken = false
+    /// Nil until the first Antigravity read finishes.
+    var antigravity: AntigravityReading?
 }
 
 struct PanelActions {
@@ -64,6 +66,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var sessionLabel: String?
     @Published private(set) var hasPastedToken = false
+    @Published private(set) var antigravity: AntigravityReading?
     /// Template image for the status item. Replaced only when the rounded percents change.
     @Published private(set) var statusImage: NSImage?
     @Published private(set) var statusAccessibility = "Menu Bar Usage"
@@ -153,7 +156,8 @@ final class AppModel: ObservableObject {
             updatedAt: updatedAt,
             isRefreshing: isRefreshing,
             sessionLabel: sessionLabel,
-            hasPastedToken: hasPastedToken
+            hasPastedToken: hasPastedToken,
+            antigravity: antigravity
         )
     }
 
@@ -279,7 +283,17 @@ final class AppModel: ObservableObject {
             isRefreshing = false
             lastUsageAttemptAt = Date()
         }
+        // Antigravity is read from its local language server alongside the
+        // Cursor request. Neither waits on, or fails because of, the other.
+        async let antigravityReading = AntigravityClient.fetch()
+        await refreshCursorUsage()
+        let reading = await antigravityReading
+        if antigravity != reading {
+            antigravity = reading
+        }
+    }
 
+    private func refreshCursorUsage() async {
         let credential: SessionCredential
         switch await credentialForRefresh() {
         case let .success(value):
@@ -357,8 +371,7 @@ final class AppModel: ObservableObject {
             if credential.source == .keychain, case .success = await unlockedDatabaseCredential() {
                 suppressKeychain = true
                 pendingStatus = "The pasted token was rejected. Showing the Cursor session."
-                isRefreshing = false
-                await refreshUsage()
+                await refreshCursorUsage()
                 return
             }
             lastAuthFailure = .rejected

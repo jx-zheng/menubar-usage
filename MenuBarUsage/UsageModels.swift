@@ -608,7 +608,7 @@ enum UsagePresenter {
         if let auto = facts.autoPercent {
             rows.append(UsageRow(
                 id: "cursor",
-                title: "Cursor models",
+                title: "Grok Build models",
                 detail: "",
                 percent: auto,
                 resetsAt: facts.billingCycleEnd

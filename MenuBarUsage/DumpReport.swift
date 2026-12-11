@@ -18,6 +18,21 @@ enum DumpReport {
         var note: String?
         var rows: [Row]
         var status: String?
+        var antigravity: Antigravity?
+    }
+
+    struct Antigravity: Encodable {
+        var state: String
+        var pools: [AntigravityPoolRow]
+    }
+
+    struct AntigravityPoolRow: Encodable {
+        var id: String
+        var title: String
+        var fiveHourPercent: Double?
+        var fiveHourResetsAt: String?
+        var weeklyPercent: Double?
+        var weeklyResetsAt: String?
     }
 
     static func runAndExit() -> Never {
@@ -35,6 +50,37 @@ enum DumpReport {
     }
 
     static func make() async -> String {
+        async let antigravity = AntigravityClient.fetch()
+        var payload = await makePayload()
+        payload.antigravity = antigravityDump(await antigravity)
+        return encode(payload)
+    }
+
+    static func antigravityDump(_ reading: AntigravityReading) -> Antigravity? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        switch reading {
+        case .notInstalled:
+            return nil
+        case .notRunning:
+            return Antigravity(state: "not-running", pools: [])
+        case .unavailable:
+            return Antigravity(state: "unavailable", pools: [])
+        case let .pools(pools):
+            return Antigravity(state: "ok", pools: pools.map { pool in
+                AntigravityPoolRow(
+                    id: pool.id,
+                    title: pool.name,
+                    fiveHourPercent: pool.fiveHour?.percentUsed,
+                    fiveHourResetsAt: pool.fiveHour?.resetsAt.map { formatter.string(from: $0) },
+                    weeklyPercent: pool.weekly?.percentUsed,
+                    weeklyResetsAt: pool.weekly?.resetsAt.map { formatter.string(from: $0) }
+                )
+            })
+        }
+    }
+
+    private static func makePayload() async -> Payload {
         let previous = SystemSampler.cpuTicks()
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         let current = SystemSampler.cpuTicks()
@@ -48,7 +94,7 @@ enum DumpReport {
         case let .success(value):
             credential = value
         case let .failure(failure):
-            return encode(Payload(
+            return Payload(
                 cpuPercent: cpu,
                 memoryUsedBytes: memory?.usedBytes,
                 memoryTotalBytes: memory?.totalBytes,
@@ -58,7 +104,7 @@ enum DumpReport {
                 note: nil,
                 rows: [],
                 status: failure.message
-            ))
+            )
         }
 
         do {
@@ -73,7 +119,7 @@ enum DumpReport {
             let presentation = UsagePresenter.present(facts)
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime]
-            return encode(Payload(
+            return Payload(
                 cpuPercent: cpu,
                 memoryUsedBytes: memory?.usedBytes,
                 memoryTotalBytes: memory?.totalBytes,
@@ -90,10 +136,10 @@ enum DumpReport {
                     )
                 },
                 status: fetch.sandFailed ? "sand-unavailable" : nil
-            ))
+            )
         } catch let error as UsageClientError {
             let auth = error.isUnauthorized ? "rejected" : credential.source == .keychain ? "keychain" : "cursor-database"
-            return encode(Payload(
+            return Payload(
                 cpuPercent: cpu,
                 memoryUsedBytes: memory?.usedBytes,
                 memoryTotalBytes: memory?.totalBytes,
@@ -103,9 +149,9 @@ enum DumpReport {
                 note: nil,
                 rows: [],
                 status: error.localizedDescription
-            ))
+            )
         } catch {
-            return encode(Payload(
+            return Payload(
                 cpuPercent: cpu,
                 memoryUsedBytes: memory?.usedBytes,
                 memoryTotalBytes: memory?.totalBytes,
@@ -115,7 +161,7 @@ enum DumpReport {
                 note: nil,
                 rows: [],
                 status: "The usage service could not be reached."
-            ))
+            )
         }
     }
 
