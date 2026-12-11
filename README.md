@@ -7,13 +7,11 @@ Requires macOS 13 or later. The status item is a SwiftUI `MenuBarExtra` with the
 
 ## Screenshots
 
-![Usage panel](docs/screenshots/panel.png)
+<p align="center">
+  <img src="docs/screenshots/screenshot.png" alt="MenuBarUsage status item in the menu bar and the open usage panel" width="400">
+</p>
 
-CPU, memory, network, disk free and used of total, battery with charging watts, and AI usage in the menu bar panel.
-
-![Status item](docs/screenshots/status-item.png)
-
-Menu bar status item (CPU and memory).
+The menu bar status item (CPU and memory) and the open panel: CPU with temperature, memory with swap, network, disk free and used of total, battery, and AI usage for Grok and Antigravity.
 
 ## Build and run
 
