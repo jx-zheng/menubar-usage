@@ -28,7 +28,6 @@ struct PanelContent: Equatable {
     var updatedAt: Date?
     var isRefreshing = false
     var sessionLabel: String?
-    var hasPastedToken = false
     /// Nil until the first Antigravity read finishes.
     var antigravity: AntigravityReading?
 }
@@ -39,8 +38,6 @@ struct PanelActions {
     var openCursor: () -> Void
     var openDashboard: () -> Void
     var openActivityMonitor: () -> Void
-    var saveToken: (String) -> String?
-    var forgetToken: () -> Void
 }
 
 @MainActor
@@ -65,7 +62,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var updatedAt: Date?
     @Published private(set) var isRefreshing = false
     @Published private(set) var sessionLabel: String?
-    @Published private(set) var hasPastedToken = false
     @Published private(set) var antigravity: AntigravityReading?
     /// Template image for the status item. Replaced only when the rounded percents change.
     @Published private(set) var statusImage: NSImage?
@@ -73,7 +69,6 @@ final class AppModel: ObservableObject {
 
     private var systemLoop: Task<Void, Never>?
     private var usageLoop: Task<Void, Never>?
-    private var suppressKeychain = false
     private var started = false
     private var pendingStatus: String?
     private var networkMark: (bytesIn: UInt64, bytesOut: UInt64, at: Date)?
@@ -95,7 +90,6 @@ final class AppModel: ObservableObject {
     /// Last unlock failure. Panel open retries only a Keychain consent failure.
     private var lastAuthFailure: AuthFailure?
     private var nextUsageFetchAt = Date()
-    private var cachedCredential: SessionCredential?
     private var cachedPlan: PlanInfoDTO?
     private var planFetchedAt: Date?
     /// JWT user id the cached plan belongs to. Token rotation keeps the same id.
@@ -156,7 +150,6 @@ final class AppModel: ObservableObject {
             updatedAt: updatedAt,
             isRefreshing: isRefreshing,
             sessionLabel: sessionLabel,
-            hasPastedToken: hasPastedToken,
             antigravity: antigravity
         )
     }
@@ -165,7 +158,6 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
         started = true
-        hasPastedToken = KeychainTokenStore.read() != nil
         observePowerAndSession()
         observePanelWindow()
         BatterySampler.startWatching { [weak self] in
@@ -335,7 +327,7 @@ final class AppModel: ObservableObject {
             )
             presentation = UsagePresenter.present(facts)
             authMessage = nil
-            sessionLabel = credential.source.label
+            sessionLabel = SessionCredential.label
             updatedAt = Date()
             transportFailures = 0
             if let pendingStatus {
@@ -355,7 +347,7 @@ final class AppModel: ObservableObject {
             transportFailures = min(transportFailures + 1, 6)
             statusMessage = UsageClientError.transport.localizedDescription
             if sessionLabel == nil {
-                sessionLabel = credential.source.label
+                sessionLabel = SessionCredential.label
             }
         } catch UsageClientError.unauthorized {
             guard epoch == planEpoch else {
@@ -363,17 +355,9 @@ final class AppModel: ObservableObject {
                 return
             }
             transportFailures = 0
-            cachedCredential = nil
             cachedPlan = nil
             planFetchedAt = nil
             planOwner = nil
-            KeychainTokenStore.invalidateCache()
-            if credential.source == .keychain, case .success = await unlockedDatabaseCredential() {
-                suppressKeychain = true
-                pendingStatus = "The pasted token was rejected. Showing the Cursor session."
-                await refreshCursorUsage()
-                return
-            }
             lastAuthFailure = .rejected
             authMessage = AuthFailure.rejected.message
             sessionLabel = nil
@@ -388,40 +372,9 @@ final class AppModel: ObservableObject {
             transportFailures = 0
             statusMessage = error.localizedDescription
             if sessionLabel == nil {
-                sessionLabel = credential.source.label
+                sessionLabel = SessionCredential.label
             }
         }
-    }
-
-    func savePastedToken(_ raw: String) -> String? {
-        guard let cookie = SessionCookie.normalizePasted(raw) else {
-            return "That is not a Cursor session token."
-        }
-        guard KeychainTokenStore.save(cookie) else {
-            return "The token could not be saved in the Keychain."
-        }
-        suppressKeychain = false
-        hasPastedToken = true
-        cachedCredential = SessionCredential(cookie: cookie, source: .keychain)
-        notePlanOwner(cookie)
-        planEpoch += 1
-        statusMessage = nil
-        nextUsageFetchAt = Date()
-        interruptSleepers()
-        return nil
-    }
-
-    func forgetPastedToken() {
-        KeychainTokenStore.delete()
-        suppressKeychain = false
-        hasPastedToken = false
-        cachedCredential = nil
-        cachedPlan = nil
-        planFetchedAt = nil
-        planOwner = nil
-        planEpoch += 1
-        nextUsageFetchAt = Date()
-        interruptSleepers()
     }
 
     func openCursor() {
@@ -465,30 +418,10 @@ final class AppModel: ObservableObject {
     }
 
     private func credentialForRefresh() async -> Result<SessionCredential, AuthFailure> {
-        if let cachedCredential,
-           cachedCredential.source == .keychain,
-           !SessionCredentialFreshness.isNearExpiry(cachedCredential.cookie) {
-            notePastedToken()
-            return .success(cachedCredential)
-        }
-        if cachedCredential?.source == .keychain {
-            KeychainTokenStore.invalidateCache()
-        }
-        if !suppressKeychain, let pasted = SessionResolver.keychainCredential() {
-            notePlanOwner(pasted.cookie)
-            cachedCredential = pasted
-            notePastedToken()
-            return .success(pasted)
-        }
+        // Cursor's database is read on every refresh, so a rotated token is picked up.
         let result = await unlockedDatabaseCredential()
-        switch result {
-        case let .success(value):
+        if case let .success(value) = result {
             notePlanOwner(value.cookie)
-            // Only a pasted token is reused. Cursor's database is read every refresh.
-            cachedCredential = nil
-            notePastedToken()
-        case .failure:
-            cachedCredential = nil
         }
         return result
     }
@@ -522,11 +455,6 @@ final class AppModel: ObservableObject {
             planEpoch += 1
         }
         planOwner = owner
-    }
-
-    /// A denied Keychain prompt is not cached, so a later successful read must show Forget.
-    private func notePastedToken() {
-        hasPastedToken = KeychainTokenStore.read() != nil
     }
 
     func noteCpuReading(_ percent: Double?) {
