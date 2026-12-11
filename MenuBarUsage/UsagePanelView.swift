@@ -5,8 +5,6 @@ struct UsagePanelView: View {
     var content: PanelContent
     var actions: PanelActions
 
-    @State private var pastedToken = ""
-    @State private var pasteNote: String?
     @AppStorage("aiGrokExpanded") private var grokExpanded = false
     @AppStorage("aiAntigravityExpanded") private var antigravityExpanded = false
 
@@ -360,7 +358,6 @@ struct UsagePanelView: View {
                 grokGroup
             }
             antigravitySection
-            tokenControls
         }
         .padding(.top, 12)
     }
@@ -406,44 +403,6 @@ struct UsagePanelView: View {
     private var updatedLine: String {
         guard let updated = content.updatedAt else { return "AI usage not loaded yet" }
         return "AI updated \(updated.formatted(date: .omitted, time: .shortened))"
-    }
-
-    private var tokenControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DisclosureGroup(content.hasPastedToken ? "Pasted session token" : "Paste a session token") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Saved only in this Mac's login Keychain. It is not written into the app or the repo.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    SecureField("WorkosCursorSessionToken", text: $pastedToken)
-                        .textFieldStyle(.roundedBorder)
-                    HStack {
-                        Button("Save in Keychain") {
-                            let result = actions.saveToken(pastedToken)
-                            if let result {
-                                pasteNote = result
-                            } else {
-                                pastedToken = ""
-                                pasteNote = "Saved in the Keychain."
-                            }
-                        }
-                        .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        if content.hasPastedToken {
-                            Button("Forget", action: actions.forgetToken)
-                        }
-                    }
-                    .controlSize(.small)
-                    if let pasteNote {
-                        Text(pasteNote)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.top, 6)
-            }
-            .font(.caption)
-        }
     }
 
     private func signIn(message: String) -> some View {
@@ -1029,7 +988,6 @@ private struct LevelSparkline: View {
             ],
             isRefreshing: false,
             sessionLabel: "Grok Build",
-            hasPastedToken: false,
             antigravity: .pools([
                 AntigravityPool(
                     id: "gemini", name: "Gemini models", shortName: "Gemini",
@@ -1043,7 +1001,7 @@ private struct LevelSparkline: View {
                 )
             ])
         ),
-        actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {}, saveToken: { _ in nil }, forgetToken: {})
+        actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {})
     )
 }
 
@@ -1061,10 +1019,9 @@ private struct LevelSparkline: View {
             networkUpHistory: [80, 984, 100, 90],
             disk: DiskStatus(freeBytes: 148_000_000_000, totalBytes: 460_000_000_000),
             rows: [],
-            isRefreshing: false,
-            hasPastedToken: false
+            isRefreshing: false
         ),
-        actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {}, saveToken: { _ in nil }, forgetToken: {})
+        actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {})
     )
 }
 
@@ -1079,9 +1036,8 @@ private struct LevelSparkline: View {
             rows: [],
             authMessage: "Cursor is not signed in on this Mac.",
             isRefreshing: false,
-            hasPastedToken: false,
             antigravity: .notRunning
         ),
-        actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {}, saveToken: { _ in nil }, forgetToken: {})
+        actions: PanelActions(refresh: {}, quit: {}, openCursor: {}, openDashboard: {}, openActivityMonitor: {})
     )
 }

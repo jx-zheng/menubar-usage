@@ -90,7 +90,7 @@ enum DumpReport {
         let memory = SystemSampler.memory()
 
         let credential: SessionCredential
-        switch SessionResolver.resolve() {
+        switch SessionResolver.databaseCredential() {
         case let .success(value):
             credential = value
         case let .failure(failure):
@@ -124,7 +124,7 @@ enum DumpReport {
                 memoryUsedBytes: memory?.usedBytes,
                 memoryTotalBytes: memory?.totalBytes,
                 memoryPercent: memory?.percent,
-                auth: credential.source == .keychain ? "keychain" : "cursor-database",
+                auth: "cursor-database",
                 plan: presentation.planName,
                 note: presentation.note,
                 rows: presentation.rows.map { row in
@@ -138,7 +138,7 @@ enum DumpReport {
                 status: fetch.sandFailed ? "sand-unavailable" : nil
             )
         } catch let error as UsageClientError {
-            let auth = error.isUnauthorized ? "rejected" : credential.source == .keychain ? "keychain" : "cursor-database"
+            let auth = error.isUnauthorized ? "rejected" : "cursor-database"
             return Payload(
                 cpuPercent: cpu,
                 memoryUsedBytes: memory?.usedBytes,
@@ -156,7 +156,7 @@ enum DumpReport {
                 memoryUsedBytes: memory?.usedBytes,
                 memoryTotalBytes: memory?.totalBytes,
                 memoryPercent: memory?.percent,
-                auth: credential.source == .keychain ? "keychain" : "cursor-database",
+                auth: "cursor-database",
                 plan: nil,
                 note: nil,
                 rows: [],

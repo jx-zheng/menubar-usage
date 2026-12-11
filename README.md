@@ -59,7 +59,7 @@ The panel opens on this Mac. CPU, memory, network, and disk with battery are the
 - **Network**: down and up rates for the primary interface, with a short sparkline of recent samples. Same cadence as CPU. The primary interface name is cached for about 45 seconds.
 - **Disk**: used percent of the startup volume. Captions are free space, then used space of the total. It shares one row with battery: equal columns when the Mac has a battery, and the full width of that row when it does not. No graph. Read from `/` about every 30 seconds, and again when the panel opens. The read runs off the main thread and uses the free-space figure Finder shows for that volume. A failed read keeps the last number, or hides the disk side if there has never been one.
 - **Battery**: percent and a source caption (`Charging · X W` while charging when watts are known, otherwise `Charging`, `AC power`, or `On battery`). Time to full or time left is a second caption only when the system reports it. Shown beside disk, with no sparkline. Desktops with no battery omit the battery side and leave disk full width. Checked about every 30 seconds and when the power source changes.
-- **AI usage**: a collapsible **Grok** row and, when Antigravity is installed on this Mac, a collapsible **Antigravity** row. Both start collapsed, and the panel remembers which ones you expanded. About every 90 seconds while the panel is open, and about every 12 minutes while it is closed. Opening the panel refreshes immediately when the last result is more than a minute old. Plan info is requested at most once an hour. A transport failure backs off, up to 30 minutes. The session-token control stays here, collapsed.
+- **AI usage**: a collapsible **Grok** row and, when Antigravity is installed on this Mac, a collapsible **Antigravity** row. Both start collapsed, and the panel remembers which ones you expanded. About every 90 seconds while the panel is open, and about every 12 minutes while it is closed. Opening the panel refreshes immediately when the last result is more than a minute old. Plan info is requested at most once an hour. A transport failure backs off, up to 30 minutes.
 
 Legacy Cursor plans (Pro, Pro+, and the other monthly plans) keep separate pools:
 
@@ -75,10 +75,9 @@ The X Subscription shares one weekly Cursor-model pool across Cursor and Grok Bo
 
 ## Authentication
 
-No token is committed, logged, or copied into the repo.
+No token is committed, logged, or copied into the repo. The app has no token field and stores nothing in its own Keychain.
 
-1. A session token you paste is stored in the login Keychain under `com.jxzheng.menubar-usage.session` and is used first. Forget removes it. After a successful read it stays in memory, and it is read from the Keychain again at launch, on save or forget, when Cursor rejects it, and when the token is close to expiring.
-2. Otherwise the app reads `cursorAuth/accessToken` from Cursor's local `state.vscdb` on each refresh and builds a `WorkosCursorSessionToken` cookie from the JWT `sub` and the token. That token is not written to this app's Keychain. The database is read again on the next refresh.
+The app reads `cursorAuth/accessToken` from Cursor's local `state.vscdb` on each refresh and builds a `WorkosCursorSessionToken` cookie from the JWT `sub` and the token. The token stays in memory for that request. The database is read again on the next refresh, so a rotated token is picked up.
 
 Current Cursor builds seal that row when `cursor.storage.authTokenEncryptionAtRest` is on. The cell is `cursor-safe-storage:v1:` plus the base64 of an Electron `safeStorage` ciphertext (`v10` or `v11`, AES-128-CBC). The password is the login Keychain item Cursor already created: service `Cursor Safe Storage`, account `Cursor Key` (older Electron builds used the account `Cursor`). The app derives the AES key from those bytes and decrypts the row. macOS asks the first time the panel is open. Choose Allow, or Always Allow so later launches stay quiet. A denial stays quiet until Refresh or the next time the panel opens. Background polling does not raise the dialog. The derived key stays in memory for this launch. The JWT is read from the database on each refresh.
 
@@ -92,7 +91,7 @@ Databases, first match that has a usable token:
 
 The database is opened read-only. The only row read is `cursorAuth/accessToken`.
 
-If Cursor is signed out, the session is expired, the Keychain prompt is denied, or the sealed blob does not open, the panel says so and leaves the percentages blank. Nothing is filled in as a guess. Paste a session token if the Keychain item is missing. This build does not read the browser cookie database. Opening Cursor schedules the same usage refresh as the panel. It does not rewrite a sealed token as plaintext. The usage dashboard remains available at [cursor.com/dashboard/usage](https://cursor.com/dashboard/usage).
+If Cursor is signed out, the session is expired, the Keychain prompt is denied, or the sealed blob does not open, the panel says so and leaves the percentages blank. Nothing is filled in as a guess. This build does not read the browser cookie database. Opening Cursor schedules the same usage refresh as the panel. It does not rewrite a sealed token as plaintext. The usage dashboard remains available at [cursor.com/dashboard/usage](https://cursor.com/dashboard/usage).
 
 The app is not sandboxed, because a sandboxed app cannot read Cursor's Application Support database.
 
@@ -107,7 +106,7 @@ These are the dashboard calls the Cursor site already makes. They are undocument
 
 Redirects are not followed, so the session cookie is not sent on to another host.
 
-The footer labels the session source `Grok Build` when the token came from Cursor's `state.vscdb`, or `Keychain` when it came from a pasted token.
+The footer labels the session source `Grok Build`, because the token comes from Cursor's `state.vscdb`.
 
 ## Antigravity usage
 
