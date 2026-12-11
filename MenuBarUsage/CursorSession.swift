@@ -45,7 +45,7 @@ enum SessionSource: String, Equatable {
     var label: String {
         switch self {
         case .keychain: return "Keychain"
-        case .cursorDatabase: return "Cursor"
+        case .cursorDatabase: return "Grok Build"
         }
     }
 }
