@@ -1,12 +1,12 @@
 import Foundation
 import XCTest
-@testable import MenuBarUsage
+@testable import Vitals
 
 final class AntigravityOfflineTests: XCTestCase {
     private var tempDir: URL!
 
     override func setUpWithError() throws {
-        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("mbu-ag-\(UUID().uuidString)", isDirectory: true)
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vitals-ag-\(UUID().uuidString)", isDirectory: true)
     }
 
     override func tearDownWithError() throws {
@@ -114,6 +114,32 @@ final class AntigravityOfflineTests: XCTestCase {
         let text = try String(contentsOf: cache.fileURL, encoding: .utf8)
         XCTAssertFalse(text.contains("token"))
         XCTAssertFalse(text.contains("ya29"))
+    }
+
+    func testLegacyCacheMovesToVitalsFolderOnce() throws {
+        let legacy = AntigravityDiskCache(fileURL: tempDir.appendingPathComponent("MenuBarUsage/antigravity-quota.json"))
+        let target = tempDir.appendingPathComponent("Vitals/antigravity-quota.json")
+        let pools = [pool("gemini", five: 42, fiveReset: Date().addingTimeInterval(3_600), weekly: 7, weeklyReset: Date().addingTimeInterval(86_400))]
+        legacy.save(pools)
+
+        XCTAssertTrue(AntigravityDiskCache.migrateLegacy(from: legacy.fileURL, to: target))
+        let manager = FileManager.default
+        XCTAssertFalse(manager.fileExists(atPath: legacy.fileURL.path))
+        XCTAssertFalse(manager.fileExists(atPath: legacy.fileURL.deletingLastPathComponent().path))
+        let attributes = try manager.attributesOfItem(atPath: target.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual(AntigravityDiskCache(fileURL: target).load()?.pools.first?.fiveHour?.percentUsed, 42)
+        XCTAssertFalse(AntigravityDiskCache.migrateLegacy(from: legacy.fileURL, to: target))
+    }
+
+    func testLegacyCacheDoesNotOverwriteNewerVitalsCache() throws {
+        let legacy = AntigravityDiskCache(fileURL: tempDir.appendingPathComponent("MenuBarUsage/antigravity-quota.json"))
+        let current = AntigravityDiskCache(fileURL: tempDir.appendingPathComponent("Vitals/antigravity-quota.json"))
+        legacy.save([pool("gemini", five: 1, fiveReset: nil, weekly: 1, weeklyReset: nil)])
+        current.save([pool("gemini", five: 55, fiveReset: nil, weekly: 9, weeklyReset: nil)])
+
+        XCTAssertFalse(AntigravityDiskCache.migrateLegacy(from: legacy.fileURL, to: current.fileURL))
+        XCTAssertEqual(current.load()?.pools.first?.fiveHour?.percentUsed, 55)
     }
 
     // MARK: Keychain

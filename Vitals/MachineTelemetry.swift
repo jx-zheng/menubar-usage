@@ -330,7 +330,7 @@ enum PrimaryInterface {
 
     static func name(now: Date = Date()) -> String? {
         if store == nil {
-            store = SCDynamicStoreCreate(nil, "com.jxzheng.menubar-usage" as CFString, nil, nil)
+            store = SCDynamicStoreCreate(nil, "com.jxzheng.vitals" as CFString, nil, nil)
         }
         return cache.resolve(now: now) { readPrimary() }
     }

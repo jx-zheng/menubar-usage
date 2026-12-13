@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AA00000000000000000000A8"
-               BuildableName = "MenuBarUsage.app"
-               BlueprintName = "MenuBarUsage"
-               ReferencedContainer = "container:MenuBarUsage.xcodeproj">
+               BuildableName = "Vitals.app"
+               BlueprintName = "Vitals"
+               ReferencedContainer = "container:Vitals.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,9 +33,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AA00000000000000000000A9"
-               BuildableName = "MenuBarUsageTests.xctest"
-               BlueprintName = "MenuBarUsageTests"
-               ReferencedContainer = "container:MenuBarUsage.xcodeproj">
+               BuildableName = "VitalsTests.xctest"
+               BlueprintName = "VitalsTests"
+               ReferencedContainer = "container:Vitals.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -55,9 +55,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AA00000000000000000000A8"
-            BuildableName = "MenuBarUsage.app"
-            BlueprintName = "MenuBarUsage"
-            ReferencedContainer = "container:MenuBarUsage.xcodeproj">
+            BuildableName = "Vitals.app"
+            BlueprintName = "Vitals"
+            ReferencedContainer = "container:Vitals.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -72,9 +72,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AA00000000000000000000A8"
-            BuildableName = "MenuBarUsage.app"
-            BlueprintName = "MenuBarUsage"
-            ReferencedContainer = "container:MenuBarUsage.xcodeproj">
+            BuildableName = "Vitals.app"
+            BlueprintName = "Vitals"
+            ReferencedContainer = "container:Vitals.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

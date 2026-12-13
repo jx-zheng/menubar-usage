@@ -65,7 +65,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var antigravity: AntigravityReading?
     /// Template image for the status item. Replaced only when the rounded percents change.
     @Published private(set) var statusImage: NSImage?
-    @Published private(set) var statusAccessibility = "Menu Bar Usage"
+    @Published private(set) var statusAccessibility = "Vitals"
 
     private var systemLoop: Task<Void, Never>?
     private var usageLoop: Task<Void, Never>?

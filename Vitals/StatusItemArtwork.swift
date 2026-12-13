@@ -2,7 +2,7 @@ import AppKit
 
 enum StatusAccessibility {
     static func summary(parts: StatusItemParts, authMessage: String?) -> String {
-        var partsText = ["Menu Bar Usage"]
+        var partsText = ["Vitals"]
         if let cpu = parts.cpuPercent {
             partsText.append("CPU \(cpu)")
         }

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import MenuBarUsage
+@testable import Vitals
 
 final class DieTemperatureTests: XCTestCase {
     private func reading(_ name: String, _ celsius: Double) -> SensorReading {

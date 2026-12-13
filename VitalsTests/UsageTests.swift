@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import XCTest
-@testable import MenuBarUsage
+@testable import Vitals
 
 final class UsagePresenterTests: XCTestCase {
     private let grokReset = DateParser.parse("2026-10-31T10:39:44Z")!

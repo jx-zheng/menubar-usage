@@ -5,7 +5,7 @@ import Foundation
 /// Antigravity persists its Google OAuth token in the login Keychain generic
 /// password service "gemini", account "antigravity", written by the go-keyring
 /// library through /usr/bin/security. The value is "go-keyring-base64:" plus the
-/// base64 of a small JSON document. MenuBarUsage only ever *reads* it; it never
+/// base64 of a small JSON document. Vitals only ever *reads* it; it never
 /// writes the Antigravity Keychain item back.
 struct AntigravityToken: Equatable, Sendable {
     var accessToken: String
@@ -162,7 +162,7 @@ final class AntigravityKeychainReader: @unchecked Sendable {
     }
 }
 
-// MARK: - OAuth refresh (refreshed token kept in MenuBarUsage memory only)
+// MARK: - OAuth refresh (refreshed token kept in Vitals memory only)
 
 /// Refreshes an expired Antigravity access token against Google's OAuth endpoint.
 /// The Antigravity desktop client is a Google installed-app OAuth client; its

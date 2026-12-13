@@ -2,7 +2,7 @@ import Foundation
 
 /// Persists the last good Antigravity quota reading so the row can still show
 /// something when both the local language server and the direct API fail.
-/// Stored at ~/Library/Application Support/MenuBarUsage/antigravity-quota.json,
+/// Stored at ~/Library/Application Support/Vitals/antigravity-quota.json,
 /// mode 0600, size-bounded. Only quota numbers and reset times are stored,
 /// never a token.
 struct AntigravityDiskCache {
@@ -17,13 +17,46 @@ struct AntigravityDiskCache {
 
     var fileURL: URL
 
-    static let shared = AntigravityDiskCache(fileURL: defaultURL)
+    static let shared: AntigravityDiskCache = {
+        migrateLegacy(from: legacyURL, to: defaultURL)
+        return AntigravityDiskCache(fileURL: defaultURL)
+    }()
 
-    static var defaultURL: URL {
+    static var defaultURL: URL { supportURL(folder: "Vitals") }
+
+    /// Where builds from before the rename to Vitals kept the cache.
+    static var legacyURL: URL { supportURL(folder: "MenuBarUsage") }
+
+    private static func supportURL(folder: String) -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("MenuBarUsage", isDirectory: true)
+        return base.appendingPathComponent(folder, isDirectory: true)
             .appendingPathComponent("antigravity-quota.json")
+    }
+
+    /// One-time move of the pre-rename cache into the Vitals folder, so the
+    /// offline row keeps its last reading after the rename. Does nothing when
+    /// the new file already exists or there is no legacy file. Keeps 0700/0600
+    /// and removes the old folder once it is empty.
+    @discardableResult
+    static func migrateLegacy(from legacy: URL, to target: URL) -> Bool {
+        let manager = FileManager.default
+        guard !manager.fileExists(atPath: target.path), manager.fileExists(atPath: legacy.path),
+              let attributes = try? manager.attributesOfItem(atPath: legacy.path),
+              let size = attributes[.size] as? NSNumber, size.intValue <= maxBytes
+        else { return false }
+        do {
+            try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try manager.moveItem(at: legacy, to: target)
+        } catch {
+            guard (try? manager.copyItem(at: legacy, to: target)) != nil else { return false }
+        }
+        try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+        let legacyDir = legacy.deletingLastPathComponent()
+        if let rest = try? manager.contentsOfDirectory(atPath: legacyDir.path), rest.filter({ $0 != ".DS_Store" }).isEmpty {
+            try? manager.removeItem(at: legacyDir)
+        }
+        return true
     }
 
     private static let lock = NSLock()

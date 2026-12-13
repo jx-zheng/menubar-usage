@@ -11,36 +11,36 @@
 			containerPortal = AA00000000000000000000A1 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = AA00000000000000000000A8;
-			remoteInfo = MenuBarUsage;
+			remoteInfo = Vitals;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		AA00000000000000000000A4 /* MenuBarUsage.app */ = {
+		AA00000000000000000000A4 /* Vitals.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
 			includeInIndex = 0;
-			path = MenuBarUsage.app;
+			path = Vitals.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
-		AA00000000000000000000A5 /* MenuBarUsageTests.xctest */ = {
+		AA00000000000000000000A5 /* VitalsTests.xctest */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.cfbundle;
 			includeInIndex = 0;
-			path = MenuBarUsageTests.xctest;
+			path = VitalsTests.xctest;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		AA00000000000000000000A6 /* MenuBarUsage */ = {
+		AA00000000000000000000A6 /* Vitals */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = MenuBarUsage;
+			path = Vitals;
 			sourceTree = "<group>";
 		};
-		AA00000000000000000000A7 /* MenuBarUsageTests */ = {
+		AA00000000000000000000A7 /* VitalsTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = MenuBarUsageTests;
+			path = VitalsTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -66,8 +66,8 @@
 		AA00000000000000000000A2 = {
 			isa = PBXGroup;
 			children = (
-				AA00000000000000000000A6 /* MenuBarUsage */,
-				AA00000000000000000000A7 /* MenuBarUsageTests */,
+				AA00000000000000000000A6 /* Vitals */,
+				AA00000000000000000000A7 /* VitalsTests */,
 				AA00000000000000000000A3 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -75,8 +75,8 @@
 		AA00000000000000000000A3 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AA00000000000000000000A4 /* MenuBarUsage.app */,
-				AA00000000000000000000A5 /* MenuBarUsageTests.xctest */,
+				AA00000000000000000000A4 /* Vitals.app */,
+				AA00000000000000000000A5 /* VitalsTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -84,9 +84,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AA00000000000000000000A8 /* MenuBarUsage */ = {
+		AA00000000000000000000A8 /* Vitals */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA00000000000000000000C2 /* Build configuration list for PBXNativeTarget "MenuBarUsage" */;
+			buildConfigurationList = AA00000000000000000000C2 /* Build configuration list for PBXNativeTarget "Vitals" */;
 			buildPhases = (
 				AA00000000000000000000B1 /* Sources */,
 				AA00000000000000000000B2 /* Frameworks */,
@@ -97,18 +97,18 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				AA00000000000000000000A6 /* MenuBarUsage */,
+				AA00000000000000000000A6 /* Vitals */,
 			);
-			name = MenuBarUsage;
+			name = Vitals;
 			packageProductDependencies = (
 			);
-			productName = MenuBarUsage;
-			productReference = AA00000000000000000000A4 /* MenuBarUsage.app */;
+			productName = Vitals;
+			productReference = AA00000000000000000000A4 /* Vitals.app */;
 			productType = "com.apple.product-type.application";
 		};
-		AA00000000000000000000A9 /* MenuBarUsageTests */ = {
+		AA00000000000000000000A9 /* VitalsTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA00000000000000000000C3 /* Build configuration list for PBXNativeTarget "MenuBarUsageTests" */;
+			buildConfigurationList = AA00000000000000000000C3 /* Build configuration list for PBXNativeTarget "VitalsTests" */;
 			buildPhases = (
 				AA00000000000000000000B4 /* Sources */,
 				AA00000000000000000000B5 /* Frameworks */,
@@ -120,13 +120,13 @@
 				AA00000000000000000000B7 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				AA00000000000000000000A7 /* MenuBarUsageTests */,
+				AA00000000000000000000A7 /* VitalsTests */,
 			);
-			name = MenuBarUsageTests;
+			name = VitalsTests;
 			packageProductDependencies = (
 			);
-			productName = MenuBarUsageTests;
-			productReference = AA00000000000000000000A5 /* MenuBarUsageTests.xctest */;
+			productName = VitalsTests;
+			productReference = AA00000000000000000000A5 /* VitalsTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
@@ -147,7 +147,7 @@
 					};
 				};
 			};
-			buildConfigurationList = AA00000000000000000000C1 /* Build configuration list for PBXProject "MenuBarUsage" */;
+			buildConfigurationList = AA00000000000000000000C1 /* Build configuration list for PBXProject "Vitals" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -161,8 +161,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AA00000000000000000000A8 /* MenuBarUsage */,
-				AA00000000000000000000A9 /* MenuBarUsageTests */,
+				AA00000000000000000000A8 /* Vitals */,
+				AA00000000000000000000A9 /* VitalsTests */,
 			);
 		};
 /* End PBXProject section */
@@ -204,7 +204,7 @@
 /* Begin PBXTargetDependency section */
 		AA00000000000000000000B7 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = AA00000000000000000000A8 /* MenuBarUsage */;
+			target = AA00000000000000000000A8 /* Vitals */;
 			targetProxy = AA00000000000000000000B8 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -261,7 +261,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_TESTABILITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Menu Bar Usage";
+				INFOPLIST_KEY_CFBundleDisplayName = Vitals;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -292,7 +292,7 @@
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Menu Bar Usage";
+				INFOPLIST_KEY_CFBundleDisplayName = Vitals;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -325,13 +325,13 @@
 					"@loader_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jxzheng.menubar-usage.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jxzheng.vitals.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MenuBarUsage.app/Contents/MacOS/MenuBarUsage";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Vitals.app/Contents/MacOS/Vitals";
 			};
 			name = Debug;
 		};
@@ -351,20 +351,20 @@
 					"@loader_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jxzheng.menubar-usage.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jxzheng.vitals.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MenuBarUsage.app/Contents/MacOS/MenuBarUsage";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Vitals.app/Contents/MacOS/Vitals";
 			};
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		AA00000000000000000000C1 /* Build configuration list for PBXProject "MenuBarUsage" */ = {
+		AA00000000000000000000C1 /* Build configuration list for PBXProject "Vitals" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA00000000000000000000D1 /* Debug */,
@@ -373,7 +373,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA00000000000000000000C2 /* Build configuration list for PBXNativeTarget "MenuBarUsage" */ = {
+		AA00000000000000000000C2 /* Build configuration list for PBXNativeTarget "Vitals" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA00000000000000000000D3 /* Debug */,
@@ -382,7 +382,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA00000000000000000000C3 /* Build configuration list for PBXNativeTarget "MenuBarUsageTests" */ = {
+		AA00000000000000000000C3 /* Build configuration list for PBXNativeTarget "VitalsTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA00000000000000000000D5 /* Debug */,

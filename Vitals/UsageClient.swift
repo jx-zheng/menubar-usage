@@ -126,7 +126,7 @@ final class UsageClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("https://cursor.com", forHTTPHeaderField: "Origin")
         request.setValue(referer, forHTTPHeaderField: "Referer")
-        request.setValue("MenuBarUsage/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("Vitals/1.0", forHTTPHeaderField: "User-Agent")
         if method == "POST" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data("{}".utf8)

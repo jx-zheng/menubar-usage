@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-struct MenuBarUsageApp: App {
+struct VitalsApp: App {
     @StateObject private var model: AppModel
 
     init() {

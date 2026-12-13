@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import MenuBarUsage
+@testable import Vitals
 
 final class AntigravityParserTests: XCTestCase {
     private let liveShape = """

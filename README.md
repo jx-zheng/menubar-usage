@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/icon.png" alt="MenuBarUsage icon" width="128"></p>
+<p align="center"><img src="docs/icon.png" alt="Vitals icon" width="128"></p>
 
-# MenuBarUsage
+# Vitals
 
 A macOS menu bar app for CPU, memory, Grok, and Antigravity usage. It has no Dock icon and no main window. Click the status item to open the panel, and quit from that panel.
 
@@ -10,42 +10,42 @@ Requires macOS 13 or later. The status item is a SwiftUI `MenuBarExtra` with the
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/screenshot.png" alt="MenuBarUsage status item in the menu bar and the open usage panel" width="400">
+  <img src="docs/screenshots/screenshot.png" alt="Vitals status item in the menu bar and the open usage panel" width="400">
 </p>
 
 The menu bar status item (CPU and memory) and the open panel: CPU with temperature, memory with swap, network, disk free and used of total, battery, and AI usage for Grok and Antigravity.
 
 ## Build and run
 
-Open `MenuBarUsage.xcodeproj` and run the MenuBarUsage scheme, or from the repo root:
+Open `Vitals.xcodeproj` and run the Vitals scheme, or from the repo root:
 
 ```bash
-xcodebuild -project MenuBarUsage.xcodeproj -scheme MenuBarUsage -configuration Debug -destination 'platform=macOS' -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/MenuBarUsage.app
+xcodebuild -project Vitals.xcodeproj -scheme Vitals -configuration Debug -destination 'platform=macOS' -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Debug/Vitals.app
 ```
 
 Tests:
 
 ```bash
-xcodebuild -project MenuBarUsage.xcodeproj -scheme MenuBarUsage -destination 'platform=macOS' -derivedDataPath build/DerivedData test
+xcodebuild -project Vitals.xcodeproj -scheme Vitals -destination 'platform=macOS' -derivedDataPath build/DerivedData test
 ```
 
 The Debug build is ad-hoc signed so it can run on the machine that built it. For a copy you hand to someone else, sign it with your Apple Development team in Xcode (Signing & Capabilities).
 
 The built app is an agent, so it shows in the menu bar and not the Dock. Quit with the Quit button in the panel.
 
-Finder, Launchpad, and Applications use the icon in `MenuBarUsage/Assets.xcassets/AppIcon.appiconset`. The menu bar status item is still the CPU and memory symbols, not this icon.
+Finder, Launchpad, and Applications use the icon in `Vitals/Assets.xcassets/AppIcon.appiconset`. The menu bar status item is still the CPU and memory symbols, not this icon.
 
 A non-interactive check prints CPU, memory, the auth source, usage rows, and Antigravity pools, then exits. It does not print the session token:
 
 ```bash
-build/DerivedData/Build/Products/Debug/MenuBarUsage.app/Contents/MacOS/MenuBarUsage --dump
+build/DerivedData/Build/Products/Debug/Vitals.app/Contents/MacOS/Vitals --dump
 ```
 
 The status item is one template image laid out by AppKit: a monochrome `cpu` symbol, the CPU percent, a middle dot, a monochrome `memorychip` symbol, and the memory percent. Inspect that image before installing:
 
 ```bash
-build/DerivedData/Build/Products/Debug/MenuBarUsage.app/Contents/MacOS/MenuBarUsage --dump-status-image /tmp/status.png
+build/DerivedData/Build/Products/Debug/Vitals.app/Contents/MacOS/Vitals --dump-status-image /tmp/status.png
 ```
 
 That writes a 4× preview of the `36%` / `68%` label. It does not spell CPU or Mem, and it does not include the chart-bars icon. Network, disk, battery, and AI usage stay in the panel.
@@ -95,6 +95,8 @@ If Cursor is signed out, the session is expired, the Keychain prompt is denied, 
 
 The app is not sandboxed, because a sandboxed app cannot read Cursor's Application Support database.
 
+The app was called MenuBarUsage before it was renamed to Vitals. The bundle identifier is still `com.jxzheng.menubar-usage`, so the Keychain Always Allow choice for `Cursor Safe Storage` and the panel settings carry over without a new prompt.
+
 ## Usage requests
 
 These are the dashboard calls the Cursor site already makes. They are undocumented and can change.
@@ -131,7 +133,7 @@ If Antigravity is installed but no reading is available from the language server
 ### When Antigravity is closed
 
 1. **Direct API.** The app reads the OAuth token Antigravity already saved in the login Keychain (service `gemini`, account `antigravity`) with a read-only `/usr/bin/security find-generic-password` call. That is the tool Antigravity stored it with, so no Keychain dialog appears. It then calls Antigravity's AI Code quota RPC over HTTPS gRPC (`https://aicode.googleapis.com/google.gca.aicode.v1alpha.PredictionService/FetchQuotaStatus`, empty request). That response includes both the **Gemini Models** and **Claude and GPT models** groups with their 5-hour and weekly buckets, matching what the language server shows while Antigravity is open. If the access token has expired, the app refreshes it with Google and keeps the new token only in its own memory. It never writes to Antigravity's Keychain item. The refresh uses Antigravity's desktop OAuth client, and the app reads that client's secret from Antigravity's installed `language_server` binary at runtime. Nothing is hard-coded or stored on disk. A successful Keychain read is reused for 10 minutes. A failed or denied read backs off from 1 minute up to 30 minutes, so it never spins or prompts.
-2. **Disk cache.** Every good reading from the language server or the API is saved to `~/Library/Application Support/MenuBarUsage/antigravity-quota.json` (mode 0600, under 64 KB, quota numbers and reset times only, never a token). It is written only when the numbers change. If both sources fail, the row shows the cached pools with `Antigravity offline · as of <time>`. Any 5-hour or weekly window whose reset time has passed is dropped, and a snapshot older than 8 days is ignored.
+2. **Disk cache.** Every good reading from the language server or the API is saved to `~/Library/Application Support/Vitals/antigravity-quota.json` (mode 0600, under 64 KB, quota numbers and reset times only, never a token). It is written only when the numbers change. Builds from before the rename to Vitals kept this file in `~/Library/Application Support/MenuBarUsage/`; on first launch Vitals moves it to the new folder once, keeping mode 0600, and never overwrites a newer Vitals copy. If both sources fail, the row shows the cached pools with `Antigravity offline · as of <time>`. Any 5-hour or weekly window whose reset time has passed is dropped, and a snapshot older than 8 days is ignored.
 
 `--dump` adds an `antigravity` object with `state` (`ok`, `cached` with an `asOf` time, `not-running`, or `unavailable`) and, for each pool, the 5-hour and weekly percents and reset times. It leaves the object out when Antigravity is not installed.
 
