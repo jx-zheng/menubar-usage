@@ -3,13 +3,13 @@ import Foundation
 
 // MARK: - Model
 
-enum AntigravityWindow: String, Equatable, Sendable {
+enum AntigravityWindow: String, Equatable, Sendable, Codable {
     case fiveHour
     case weekly
 }
 
 /// One quota bucket from Antigravity's local language server.
-struct AntigravityBucket: Equatable, Sendable {
+struct AntigravityBucket: Equatable, Sendable, Codable {
     var window: AntigravityWindow
     /// Share of the limit already used, 0–100. Nil when the server did not report it.
     var percentUsed: Double?
@@ -17,7 +17,7 @@ struct AntigravityBucket: Equatable, Sendable {
 }
 
 /// A model group with its 5-hour and weekly limits.
-struct AntigravityPool: Equatable, Identifiable, Sendable {
+struct AntigravityPool: Equatable, Identifiable, Sendable, Codable {
     var id: String
     /// Panel name, for example "Gemini models".
     var name: String
@@ -35,6 +35,9 @@ enum AntigravityReading: Equatable, Sendable {
     /// The language server was found but did not answer with usage.
     case unavailable
     case pools([AntigravityPool])
+    /// Last good reading from disk, shown when the language server and the
+    /// direct API both failed. Windows whose reset passed are already removed.
+    case cached([AntigravityPool], asOf: Date)
 }
 
 /// The most used limit across every pool, shown on the collapsed row.
@@ -224,7 +227,35 @@ enum AntigravityParser {
 enum AntigravityClient {
     /// Reads the hub file and asks the local language server for quota. Never
     /// called on the main thread; the request is bound to 127.0.0.1 only.
-    static func fetch() async -> AntigravityReading {
+    /// Local language server first (unchanged). When it is not running or does
+    /// not answer, ask the Cloud Code API directly with Antigravity's saved token,
+    /// then fall back to the last good reading on disk.
+    static func fetch(
+        now: Date = Date(),
+        local: () async -> AntigravityReading = { await fetchLocal() },
+        direct: () async -> AntigravityDirectResult = { await AntigravityDirectClient.fetch() },
+        cache: AntigravityDiskCache = .shared
+    ) async -> AntigravityReading {
+        let reading = await local()
+        switch reading {
+        case .notInstalled, .cached:
+            return reading
+        case let .pools(pools):
+            cache.save(pools, now: now)
+            return reading
+        case .notRunning, .unavailable:
+            if case let .pools(pools) = await direct() {
+                cache.save(pools, now: now)
+                return .pools(pools)
+            }
+            if let snapshot = cache.load(now: now) {
+                return .cached(snapshot.pools, asOf: snapshot.savedAt)
+            }
+            return reading
+        }
+    }
+
+    static func fetchLocal() async -> AntigravityReading {
         let located: (installed: Bool, hub: AntigravityHub?) = await Task.detached(priority: .utility) {
             var isDirectory: ObjCBool = false
             let installed = FileManager.default.fileExists(
@@ -372,10 +403,19 @@ enum AntigravityPresenter {
         return formatter
     }()
 
+    /// "Offline · as of 11:42 PM", shown under a cached reading.
+    static func staleLine(_ asOf: Date, now: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let calendar = Calendar.current
+        formatter.setLocalizedDateFormatFromTemplate(calendar.isDate(asOf, inSameDayAs: now) ? "h:mm a" : "MMM d h:mm a")
+        return "Antigravity offline · as of " + formatter.string(from: asOf)
+    }
+
     /// Collapsed caption when there are no pools to show.
     static func statusText(_ reading: AntigravityReading) -> String? {
         switch reading {
-        case .notInstalled, .pools: return nil
+        case .notInstalled, .pools, .cached: return nil
         case .notRunning: return "Antigravity not running"
         case .unavailable: return "Antigravity usage didn't load."
         }
