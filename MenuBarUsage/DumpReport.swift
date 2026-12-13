@@ -23,6 +23,7 @@ enum DumpReport {
 
     struct Antigravity: Encodable {
         var state: String
+        var asOf: String?
         var pools: [AntigravityPoolRow]
     }
 
@@ -63,20 +64,26 @@ enum DumpReport {
         case .notInstalled:
             return nil
         case .notRunning:
-            return Antigravity(state: "not-running", pools: [])
+            return Antigravity(state: "not-running", asOf: nil, pools: [])
         case .unavailable:
-            return Antigravity(state: "unavailable", pools: [])
+            return Antigravity(state: "unavailable", asOf: nil, pools: [])
         case let .pools(pools):
-            return Antigravity(state: "ok", pools: pools.map { pool in
-                AntigravityPoolRow(
-                    id: pool.id,
-                    title: pool.name,
-                    fiveHourPercent: pool.fiveHour?.percentUsed,
-                    fiveHourResetsAt: pool.fiveHour?.resetsAt.map { formatter.string(from: $0) },
-                    weeklyPercent: pool.weekly?.percentUsed,
-                    weeklyResetsAt: pool.weekly?.resetsAt.map { formatter.string(from: $0) }
-                )
-            })
+            return Antigravity(state: "ok", asOf: nil, pools: rows(pools, formatter))
+        case let .cached(pools, asOf):
+            return Antigravity(state: "cached", asOf: formatter.string(from: asOf), pools: rows(pools, formatter))
+        }
+    }
+
+    private static func rows(_ pools: [AntigravityPool], _ formatter: ISO8601DateFormatter) -> [AntigravityPoolRow] {
+        pools.map { pool in
+            AntigravityPoolRow(
+                id: pool.id,
+                title: pool.name,
+                fiveHourPercent: pool.fiveHour?.percentUsed,
+                fiveHourResetsAt: pool.fiveHour?.resetsAt.map { formatter.string(from: $0) },
+                weeklyPercent: pool.weekly?.percentUsed,
+                weeklyResetsAt: pool.weekly?.resetsAt.map { formatter.string(from: $0) }
+            )
         }
     }
 

@@ -110,7 +110,7 @@ The footer labels the session source `Grok Build`, because the token comes from 
 
 ## Antigravity usage
 
-The **Antigravity** row reads quota from the language server that Antigravity runs on this Mac, so it only has numbers while Antigravity is running. On each AI usage refresh the app reads `~/.gemini/antigravity/daemon/hub_*.json`, picks the newest hub file whose process is still alive, and takes its `httpPort` and CSRF token. It then sends:
+The **Antigravity** row reads quota from the language server that Antigravity runs on this Mac first. When Antigravity is closed it falls back to Google's Cloud Code API, then to the last good reading on disk (see below). On each AI usage refresh the app reads `~/.gemini/antigravity/daemon/hub_*.json`, picks the newest hub file whose process is still alive, and takes its `httpPort` and CSRF token. It then sends:
 
 ```
 POST http://127.0.0.1:<httpPort>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary
@@ -126,9 +126,14 @@ The response has two groups, shown as **Gemini models** and **Claude & GPT model
 - Collapsed, the row shows the highest percent across all four limits, with a bar and a line naming that limit, for example `Gemini 5-hour limit · resets in 3 hr 20 min`.
 - Expanded, a legend marks the `5-hour limit` and the `Weekly limit`. Each pool then shows `<5h%> 5h · <wk%> wk`, a 6 pt bar for the 5-hour limit, a 3 pt bar for the weekly limit, and one reset line, for example `5-hour resets in 3 hr 20 min · weekly Dec 15`. A missing reset time leaves its part out, with no stray `·`. A pool with no reset times reads `Unused`.
 
-If Antigravity is installed but not running, the row shows `—` and `Antigravity not running`. If the language server does not answer with usage, it shows `—` and `Antigravity usage didn't load.` If `~/.gemini/antigravity` does not exist, the row is hidden. Antigravity still appears when the Grok session needs sign-in.
+If Antigravity is installed but no reading is available from the language server, the direct API, or the disk cache, the row shows `—` and `Antigravity not running` (or `Antigravity usage didn't load.` when the language server answered without usage). If `~/.gemini/antigravity` does not exist, the row is hidden and nothing else is tried. Antigravity still appears when the Grok session needs sign-in.
 
-`--dump` adds an `antigravity` object with `state` (`ok`, `not-running`, or `unavailable`) and, for each pool, the 5-hour and weekly percents and reset times. It leaves the object out when Antigravity is not installed.
+### When Antigravity is closed
+
+1. **Direct API.** The app reads the OAuth token Antigravity already saved in the login Keychain (service `gemini`, account `antigravity`) with a read-only `/usr/bin/security find-generic-password` call. That is the tool Antigravity stored it with, so no Keychain dialog appears. It then POSTs `{}` to `https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`. If the access token has expired, the app refreshes it with Google and keeps the new token only in its own memory. It never writes to Antigravity's Keychain item. The refresh uses Antigravity's desktop OAuth client, and the app reads that client's secret from Antigravity's installed `language_server` binary at runtime. Nothing is hard-coded or stored on disk. A successful Keychain read is reused for 10 minutes. A failed or denied read backs off from 1 minute up to 30 minutes, so it never spins or prompts.
+2. **Disk cache.** Every good reading from the language server or the API is saved to `~/Library/Application Support/MenuBarUsage/antigravity-quota.json` (mode 0600, under 64 KB, quota numbers and reset times only, never a token). It is written only when the numbers change. If both sources fail, the row shows the cached pools with `Antigravity offline · as of <time>`. Any 5-hour or weekly window whose reset time has passed is dropped, and a snapshot older than 8 days is ignored.
+
+`--dump` adds an `antigravity` object with `state` (`ok`, `cached` with an `asOf` time, `not-running`, or `unavailable`) and, for each pool, the 5-hour and weekly percents and reset times. It leaves the object out when Antigravity is not installed.
 
 ## License
 

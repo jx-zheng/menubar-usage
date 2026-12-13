@@ -558,6 +558,8 @@ struct UsagePanelView: View {
             EmptyView()
         case .pools(let pools)? where !pools.isEmpty:
             antigravityGroup(pools)
+        case .cached(let pools, let asOf)? where !pools.isEmpty:
+            antigravityGroup(pools, staleSince: asOf)
         case let reading?:
             antigravityMissing(AntigravityPresenter.statusText(reading) ?? "Antigravity usage didn't load.")
         }
@@ -582,7 +584,7 @@ struct UsagePanelView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func antigravityGroup(_ pools: [AntigravityPool]) -> some View {
+    private func antigravityGroup(_ pools: [AntigravityPool], staleSince: Date? = nil) -> some View {
         let top = AntigravityPresenter.pressure(pools)
         let percent = top?.bucket.percentUsed
         return VStack(alignment: .leading, spacing: 4) {
@@ -609,6 +611,13 @@ struct UsagePanelView: View {
                         .lineLimit(1)
                 }
                 .padding(.leading, Self.chevronGutter)
+            }
+            if let staleSince {
+                Text(AntigravityPresenter.staleLine(staleSince))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .padding(.leading, Self.chevronGutter)
             }
         }
     }
