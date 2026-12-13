@@ -311,9 +311,14 @@ enum AntigravityDirectResult: Equatable {
 /// Gemini Models and Claude and GPT groups (5-hour and weekly). Read-only
 /// against Antigravity's token; the call is a single unary gRPC over HTTPS.
 enum AntigravityDirectClient {
-    /// gRPC method Antigravity's language server uses for Gemini + 3P quota.
-    static let endpoint =
+    /// gRPC method that returns Gemini + Claude/GPT quota groups.
+    static let quotaEndpoint =
         "https://aicode.googleapis.com/google.gca.aicode.v1alpha.PredictionService/FetchQuotaStatus"
+    /// Confirms Google AI Pro / Ultra entitlement. FetchQuotaStatus alone is not
+    /// enough for Pro: it returns unused "shadow" buckets (remainingFraction 1.0)
+    /// while the real Pro numbers only come from Antigravity's language server.
+    static let licensesEndpoint =
+        "https://aicode.googleapis.com/google.gca.aicode.v1alpha.ManagementService/FetchLicenses"
 
     static func fetch(now: Date = Date()) async -> AntigravityDirectResult {
         let raw: String
@@ -326,21 +331,12 @@ enum AntigravityDirectClient {
             AntigravityKeychainReader.shared.invalidate()
             return .noCredential
         }
-        guard let url = URL(string: endpoint) else { return .unavailable }
+        guard let quotaURL = URL(string: quotaEndpoint) else { return .unavailable }
 
         // Unary gRPC frame: 1-byte compressed flag + 4-byte big-endian length + protobuf.
-        // FetchQuotaStatusRequest is empty for personal Antigravity accounts.
-        var request = URLRequest(url: url, timeoutInterval: 10)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
-        request.setValue("trailers", forHTTPHeaderField: "TE")
-        request.setValue("identity", forHTTPHeaderField: "grpc-accept-encoding")
-        request.setValue("antigravity", forHTTPHeaderField: "User-Agent")
-        request.httpBody = AntigravityGRPC.frame(Data())
-
+        // FetchQuotaStatusRequest has no fields for personal Antigravity accounts.
         do {
-            let (data, response) = try await AntigravityNet.shared.session.data(for: request)
+            let (data, response) = try await grpc(url: quotaURL, accessToken: token.accessToken)
             guard let http = response as? HTTPURLResponse else { return .unavailable }
             let grpcStatus = http.value(forHTTPHeaderField: "grpc-status").flatMap(Int.init) ?? 0
             if http.statusCode == 401 || grpcStatus == 16 {
@@ -353,10 +349,76 @@ enum AntigravityDirectClient {
                   let message = AntigravityGRPC.unframe(data),
                   let pools = AntigravityFetchQuotaStatus.pools(from: message), !pools.isEmpty
             else { return .unavailable }
+
+            // Google AI Pro: FetchLicenses returns g1-pro-tier, but FetchQuotaStatus
+            // still answers with unused template buckets (every remainingFraction
+            // 1.0, so the UI shows 0%). Reject that shadow response so the disk
+            // cache from the last language-server reading can be used instead.
+            if AntigravityFetchQuotaStatus.looksLikeUnusedShadow(pools),
+               await hasGoogleAIProLicense(accessToken: token.accessToken) {
+                return .unavailable
+            }
             return .pools(pools)
         } catch {
             return .unavailable
         }
+    }
+
+    private static func grpc(url: URL, accessToken: String) async throws -> (Data, URLResponse) {
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
+        request.setValue("trailers", forHTTPHeaderField: "TE")
+        request.setValue("identity", forHTTPHeaderField: "grpc-accept-encoding")
+        request.setValue("antigravity", forHTTPHeaderField: "User-Agent")
+        request.httpBody = AntigravityGRPC.frame(Data())
+        return try await AntigravityNet.shared.session.data(for: request)
+    }
+
+    /// True when FetchLicenses lists a Google AI Pro / Ultra tier. Failures are
+    /// treated as "not Pro" so a free-tier FetchQuotaStatus can still be used.
+    static func hasGoogleAIProLicense(accessToken: String) async -> Bool {
+        guard let url = URL(string: licensesEndpoint) else { return false }
+        do {
+            let (data, response) = try await grpc(url: url, accessToken: accessToken)
+            guard let http = response as? HTTPURLResponse else { return false }
+            let grpcStatus = http.value(forHTTPHeaderField: "grpc-status").flatMap(Int.init) ?? 0
+            guard http.statusCode == 200, grpcStatus == 0,
+                  data.count <= 262_144,
+                  let message = AntigravityGRPC.unframe(data)
+            else { return false }
+            return AntigravityFetchLicenses.isGoogleAIPro(message)
+        } catch {
+            return false
+        }
+    }
+}
+
+
+// MARK: - FetchLicenses protobuf
+
+/// Decodes google.gca.aicode.v1alpha.FetchLicensesResponse enough to spot a
+/// Google AI Pro / Ultra entitlement (license id "g1-pro-tier" / display name).
+enum AntigravityFetchLicenses {
+    static func isGoogleAIPro(_ message: Data) -> Bool {
+        for field in Proto.fields(in: message) where field.wire == .bytes {
+            if licenseLooksPro(field.bytes) { return true }
+        }
+        return false
+    }
+
+    private static func licenseLooksPro(_ data: Data) -> Bool {
+        for field in Proto.fields(in: data) where field.wire == .bytes {
+            guard let text = String(data: field.bytes, encoding: .utf8)?.lowercased() else {
+                if licenseLooksPro(field.bytes) { return true }
+                continue
+            }
+            if text == "g1-pro-tier" || text.contains("google ai pro") || text.contains("google ai ultra") {
+                return true
+            }
+        }
+        return false
     }
 }
 
@@ -426,6 +488,19 @@ enum AntigravityFetchQuotaStatus {
             }
         }
         return pools.isEmpty ? nil : pools
+    }
+
+    /// True when every reported window looks unused (0% used). That is the
+    /// FetchQuotaStatus "shadow" template Google AI Pro accounts get offline;
+    /// the language server's RetrieveUserQuotaSummary still has the real Pro
+    /// remainingFraction (for example ~0.15 weekly).
+    static func looksLikeUnusedShadow(_ pools: [AntigravityPool]) -> Bool {
+        let buckets = pools.flatMap { [$0.fiveHour, $0.weekly].compactMap { $0 } }
+        guard !buckets.isEmpty else { return false }
+        return buckets.allSatisfy { bucket in
+            guard let percent = bucket.percentUsed, percent.isFinite else { return false }
+            return percent < 0.5
+        }
     }
 
     private static func window(bucketId: String?, window: String?) -> AntigravityWindow? {

@@ -212,12 +212,138 @@ CkINAACAPxIGCO7k+dgGIjMKD2NsYXVkZS1vcHVzLTUtNRIPQ2xhdWRlIE9wdXMgNS41Gg9DbGF1ZGUg
         let after = AntigravityKeychainReader.securityRead()
         XCTAssertEqual(after, .value(raw), "Antigravity's Keychain item is untouched")
         let result = await AntigravityDirectClient.fetch()
-        guard case let .pools(pools) = result else { return XCTFail("direct fetch: \(result)") }
-        print("LIVE direct pools:", pools.map { "\($0.id) 5h=\($0.fiveHour?.percentUsed ?? -1) wk=\($0.weekly?.percentUsed ?? -1)" })
-        XCTAssertTrue(pools.contains(where: { $0.id == "gemini" }), "Gemini models pool required")
-        XCTAssertTrue(pools.contains(where: { $0.id == "third-party" }), "Claude and GPT pool required")
-        let gemini = try XCTUnwrap(pools.first(where: { $0.id == "gemini" }))
-        XCTAssertNotNil(gemini.fiveHour)
-        XCTAssertNotNil(gemini.weekly)
+        switch result {
+        case let .pools(pools):
+            // Free-tier / non-shadow response: must include Gemini + 3P windows.
+            print("LIVE direct pools:", pools.map { "\($0.id) 5h=\($0.fiveHour?.percentUsed ?? -1) wk=\($0.weekly?.percentUsed ?? -1)" })
+            XCTAssertTrue(pools.contains(where: { $0.id == "gemini" }), "Gemini models pool required")
+            XCTAssertTrue(pools.contains(where: { $0.id == "third-party" }), "Claude and GPT pool required")
+            let gemini = try XCTUnwrap(pools.first(where: { $0.id == "gemini" }))
+            XCTAssertNotNil(gemini.fiveHour)
+            XCTAssertNotNil(gemini.weekly)
+            // If Google AI Pro ever starts returning real fractions here, they must not look unused.
+            if await AntigravityDirectClient.hasGoogleAIProLicense(accessToken: refreshed.accessToken) {
+                XCTAssertFalse(AntigravityFetchQuotaStatus.looksLikeUnusedShadow(pools), "Pro shadow buckets must be rejected")
+            }
+        case .unavailable:
+            // Expected for Google AI Pro: FetchQuotaStatus returns unused shadow
+            // buckets which we reject so the disk cache can win.
+            let isPro = await AntigravityDirectClient.hasGoogleAIProLicense(accessToken: refreshed.accessToken)
+            print("LIVE direct unavailable (Pro shadow rejected=\(isPro))")
+            XCTAssertTrue(isPro, "unavailable without Pro license means a real API failure")
+        case .noCredential:
+            return XCTFail("direct fetch: noCredential")
+        }
     }
+
+    // MARK: FetchQuotaStatus / Pro shadow
+
+    func testLooksLikeUnusedShadowDetectsZeroPercentPools() {
+        let unused = [
+            AntigravityPool(
+                id: "gemini", name: "Gemini models", shortName: "Gemini",
+                fiveHour: AntigravityBucket(window: .fiveHour, percentUsed: 0, resetsAt: Date().addingTimeInterval(3600)),
+                weekly: AntigravityBucket(window: .weekly, percentUsed: 0, resetsAt: Date().addingTimeInterval(86_400))
+            )
+        ]
+        XCTAssertTrue(AntigravityFetchQuotaStatus.looksLikeUnusedShadow(unused))
+
+        let used = [
+            AntigravityPool(
+                id: "gemini", name: "Gemini models", shortName: "Gemini",
+                fiveHour: AntigravityBucket(window: .fiveHour, percentUsed: 7.7, resetsAt: Date().addingTimeInterval(3600)),
+                weekly: AntigravityBucket(window: .weekly, percentUsed: 85.5, resetsAt: Date().addingTimeInterval(86_400))
+            )
+        ]
+        XCTAssertFalse(AntigravityFetchQuotaStatus.looksLikeUnusedShadow(used))
+    }
+
+    func testFetchQuotaStatusParsesNonZeroRemainingFractionAndReset() throws {
+        // Response field 2 = QuotaSummary; field 2 = group; field 3 = bucket.
+        // Bucket: id=gemini-weekly, window=weekly, remainingFraction=0.14531729, reset=2026-12-18T06:10:39Z
+        func estr(_ n: Int, _ s: String) -> Data {
+            var d = Data(); var key = UInt64((n << 3) | 2); var len = UInt64(s.utf8.count)
+            while true { let b = UInt8(key & 0x7F); key >>= 7; d.append(key == 0 ? b : b | 0x80); if key == 0 { break } }
+            while true { let b = UInt8(len & 0x7F); len >>= 7; d.append(len == 0 ? b : b | 0x80); if len == 0 { break } }
+            d.append(contentsOf: s.utf8); return d
+        }
+        func efloat(_ n: Int, _ v: Float) -> Data {
+            var d = Data(); var key = UInt64((n << 3) | 5)
+            while true { let b = UInt8(key & 0x7F); key >>= 7; d.append(key == 0 ? b : b | 0x80); if key == 0 { break } }
+            var bits = v.bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { d.append(contentsOf: $0) }
+            return d
+        }
+        func ebytes(_ n: Int, _ inner: Data) -> Data {
+            var d = Data(); var key = UInt64((n << 3) | 2); var len = UInt64(inner.count)
+            while true { let b = UInt8(key & 0x7F); key >>= 7; d.append(key == 0 ? b : b | 0x80); if key == 0 { break } }
+            while true { let b = UInt8(len & 0x7F); len >>= 7; d.append(len == 0 ? b : b | 0x80); if len == 0 { break } }
+            d.append(inner); return d
+        }
+        func evar(_ n: Int, _ v: UInt64) -> Data {
+            var d = Data(); var key = UInt64((n << 3) | 0); var val = v
+            while true { let b = UInt8(key & 0x7F); key >>= 7; d.append(key == 0 ? b : b | 0x80); if key == 0 { break } }
+            while true { let b = UInt8(val & 0x7F); val >>= 7; d.append(val == 0 ? b : b | 0x80); if val == 0 { break } }
+            return d
+        }
+        let resetSeconds: UInt64 = 1_797_741_039 // 2026-12-18T06:10:39Z
+        let bucket =
+            estr(1, "gemini-weekly") +
+            estr(2, "Weekly Limit Remaining") +
+            estr(4, "weekly") +
+            efloat(5, 0.14531729) +
+            ebytes(7, evar(1, resetSeconds))
+        let group = estr(1, "Gemini Models") + ebytes(3, bucket)
+        let summary = ebytes(2, group)
+        let message = ebytes(2, summary)
+        let pools = try XCTUnwrap(AntigravityFetchQuotaStatus.pools(from: message))
+        XCTAssertEqual(pools.count, 1)
+        XCTAssertEqual(pools[0].id, "gemini")
+        let weekly = try XCTUnwrap(pools[0].weekly)
+        XCTAssertEqual(weekly.percentUsed ?? -1, (1.0 - 0.14531729) * 100.0, accuracy: 0.05)
+        XCTAssertEqual(weekly.resetsAt?.timeIntervalSince1970 ?? -1, Double(resetSeconds), accuracy: 1)
+        XCTAssertFalse(AntigravityFetchQuotaStatus.looksLikeUnusedShadow(pools))
+    }
+
+    func testFetchLicensesDetectsGoogleAIPro() {
+        // License entry: f1 id, f2 display name
+        func estr(_ n: Int, _ s: String) -> Data {
+            var d = Data(); var key = UInt64((n << 3) | 2); var len = UInt64(s.utf8.count)
+            while true { let b = UInt8(key & 0x7F); key >>= 7; d.append(key == 0 ? b : b | 0x80); if key == 0 { break } }
+            while true { let b = UInt8(len & 0x7F); len >>= 7; d.append(len == 0 ? b : b | 0x80); if len == 0 { break } }
+            d.append(contentsOf: s.utf8); return d
+        }
+        func ebytes(_ n: Int, _ inner: Data) -> Data {
+            var d = Data(); var key = UInt64((n << 3) | 2); var len = UInt64(inner.count)
+            while true { let b = UInt8(key & 0x7F); key >>= 7; d.append(key == 0 ? b : b | 0x80); if key == 0 { break } }
+            while true { let b = UInt8(len & 0x7F); len >>= 7; d.append(len == 0 ? b : b | 0x80); if len == 0 { break } }
+            d.append(inner); return d
+        }
+        let license = estr(1, "g1-pro-tier") + estr(2, "Google AI Pro")
+        let message = ebytes(1, license)
+        XCTAssertTrue(AntigravityFetchLicenses.isGoogleAIPro(message))
+        XCTAssertFalse(AntigravityFetchLicenses.isGoogleAIPro(Data()))
+        XCTAssertFalse(AntigravityFetchLicenses.isGoogleAIPro(ebytes(1, estr(1, "free-tier") + estr(2, "Free"))))
+    }
+
+    func testDirectShadowRejectedFallsBackToCache() async {
+        let now = Date()
+        let real = [
+            AntigravityPool(
+                id: "gemini", name: "Gemini models", shortName: "Gemini",
+                fiveHour: AntigravityBucket(window: .fiveHour, percentUsed: 7.7, resetsAt: now.addingTimeInterval(3600)),
+                weekly: AntigravityBucket(window: .weekly, percentUsed: 85.5, resetsAt: now.addingTimeInterval(5 * 86_400))
+            )
+        ]
+        cache.save(real, now: now.addingTimeInterval(-60))
+        let reading = await AntigravityClient.fetch(
+            now: now,
+            local: { .notRunning },
+            direct: { .unavailable }, // Pro shadow rejected upstream
+            cache: cache
+        )
+        guard case let .cached(pools, _) = reading else { return XCTFail("expected cached, got \(reading)") }
+        XCTAssertEqual(pools[0].weekly?.percentUsed, 85.5)
+    }
+
 }
