@@ -171,6 +171,29 @@ final class AntigravityOfflineTests: XCTestCase {
         XCTAssertEqual(pools[0].fiveHour?.percentUsed, 0)
     }
 
+    func testGRPCFrameRoundTrip() {
+        let payload = Data("hello".utf8)
+        let framed = AntigravityGRPC.frame(payload)
+        XCTAssertEqual(framed.count, 10)
+        XCTAssertEqual(AntigravityGRPC.unframe(framed), payload)
+        XCTAssertNil(AntigravityGRPC.unframe(Data([1, 0, 0, 0, 1, 0])))
+    }
+
+    func testFetchQuotaStatusProtobufIncludesGeminiAndThirdParty() throws {
+        let message = try XCTUnwrap(Data(base64Encoded: """
+CkINAACAPxIGCO7k+dgGIjMKD2NsYXVkZS1vcHVzLTUtNRIPQ2xhdWRlIE9wdXMgNS41Gg9DbGF1ZGUgT3B1cyA1LjUKSA0AAIA/EgYI7uT52AYiOQoRY2xhdWRlLXNvbm5ldC01LTUSEUNsYXVkZSBTb25uZXQgNS41GhFDbGF1ZGUgU29ubmV0IDUuNQpfDQAAgD8SBgju5PnYBiJQChZnZW1pbmktMy4xLWZsYXNoLWltYWdlEhZHZW1pbmkgMy4xIEZsYXNoIEltYWdlGh5HZW1pbmkgMy4xIEZsYXNoIEltYWdlIFByZXZpZXcKVA0AAIA/EgYI7uT52AYiRQoVZ2VtaW5pLTMuNS1mbGFzaC1saXRlEhVHZW1pbmkgMy41IEZsYXNoIExpdGUaFUdlbWluaSAzLjUgRmxhc2ggTGl0ZQpFDQAAgD8SBgju5PnYBiI2ChBnZW1pbmktMy44LWZsYXNoEhBHZW1pbmkgMy44IEZsYXNoGhBHZW1pbmkgMy44IEZsYXNoCkMNAACAPxIGCO7k+dgGIjQKFGdlbWluaS1uYW5vLWJhbmFuYS0zEg1OYW5vIEJhbmFuYSAzGg1OYW5vIEJhbmFuYSAzEvMFCvsCV2l0aGluIGVhY2ggZ3JvdXAsIG1vZGVscyBzaGFyZSBhIHdlZWtseSBsaW1pdCBhbmQgYSA1LWhvdXIgbGltaXQuIFF1b3RhIGlzIGNvbnN1bWVkIHByb3BvcnRpb25hbGx5IHRvIHRoZSBjb3N0IG9mIHRoZSB0b2tlbnMuIFRodXMsIGxpbWl0cyB3aWxsIGxhc3QgbG9uZ2VyIHdpdGggc2hvcnRlciB0YXNrcyBvciB1c2luZyBtb3JlIGNvc3QtZWZmZWN0aXZlIG1vZGVscy4gVGhlIDUtaG91ciBsaW1pdCBzbW9vdGhzIG91dCBhZ2dyZWdhdGUgZGVtYW5kIHRvIGZhaXJseSBkaXN0cmlidXRlIGdsb2JhbCBjYXBhY2l0eSBhY3Jvc3MgYWxsIHVzZXJzLCB3aGlsZSB5b3VyIHdlZWtseSBsaW1pdCBpcyB0aWVkIGRpcmVjdGx5IHRvIHlvdXIgaW5kaXZpZHVhbCB0aWVyLhK6AQoNR2VtaW5pIE1vZGVscxIyTW9kZWxzIHdpdGhpbiB0aGlzIGdyb3VwOiBHZW1pbmkgRmxhc2gsIEdlbWluaSBQcm8aPAoNZ2VtaW5pLXdlZWtseRIWV2Vla2x5IExpbWl0IFJlbWFpbmluZyIGd2Vla2x5LQAAgD86BgiezZ3ZBho3CglnZW1pbmktNWgSGUZpdmUgSG91ciBMaW1pdCBSZW1haW5pbmciAjVoLQAAgD86Bgju5PnYBhK1AQoVQ2xhdWRlIGFuZCBHUFQgbW9kZWxzEj1Nb2RlbHMgd2l0aGluIHRoaXMgZ3JvdXA6IENsYXVkZSBPcHVzLCBDbGF1ZGUgU29ubmV0LCBHUFQtT1NTGjAKCTNwLXdlZWtseRIWV2Vla2x5IExpbWl0IFJlbWFpbmluZyIGd2Vla2x5LQAAgD8aKwoFM3AtNWgSGUZpdmUgSG91ciBMaW1pdCBSZW1haW5pbmciAjVoLQAAgD8=
+"""))
+        let pools = try XCTUnwrap(AntigravityFetchQuotaStatus.pools(from: message))
+        XCTAssertEqual(pools.map(\.id), ["gemini", "third-party"])
+        XCTAssertEqual(pools.map(\.shortName), ["Gemini", "Claude & GPT"])
+        XCTAssertEqual(pools[0].fiveHour?.percentUsed, 0)
+        XCTAssertEqual(pools[0].weekly?.percentUsed, 0)
+        XCTAssertEqual(pools[1].fiveHour?.percentUsed, 0)
+        XCTAssertEqual(pools[1].weekly?.percentUsed, 0)
+        XCTAssertNotNil(pools[0].fiveHour?.resetsAt)
+        XCTAssertNotNil(pools[0].weekly?.resetsAt)
+    }
+
     // MARK: Live (opt-in): MBU_LIVE_ANTIGRAVITY=1
 
     /// Forces the refresh path with the real Antigravity token and queries the
@@ -191,6 +214,10 @@ final class AntigravityOfflineTests: XCTestCase {
         let result = await AntigravityDirectClient.fetch()
         guard case let .pools(pools) = result else { return XCTFail("direct fetch: \(result)") }
         print("LIVE direct pools:", pools.map { "\($0.id) 5h=\($0.fiveHour?.percentUsed ?? -1) wk=\($0.weekly?.percentUsed ?? -1)" })
+        XCTAssertTrue(pools.contains(where: { $0.id == "gemini" }), "Gemini models pool required")
+        XCTAssertTrue(pools.contains(where: { $0.id == "third-party" }), "Claude and GPT pool required")
+        let gemini = try XCTUnwrap(pools.first(where: { $0.id == "gemini" }))
+        XCTAssertNotNil(gemini.fiveHour)
+        XCTAssertNotNil(gemini.weekly)
     }
 }
-
