@@ -228,8 +228,9 @@ enum AntigravityClient {
     /// Reads the hub file and asks the local language server for quota. Never
     /// called on the main thread; the request is bound to 127.0.0.1 only.
     /// Local language server first (unchanged). When it is not running or does
-    /// not answer, ask the Cloud Code API directly with Antigravity's saved token,
-    /// then fall back to the last good reading on disk.
+    /// not answer, ask aicode FetchQuotaStatus with Antigravity's saved token
+    /// (rejecting Google AI Pro unused shadow buckets), then fall back to the
+    /// last good reading on disk.
     static func fetch(
         now: Date = Date(),
         local: () async -> AntigravityReading = { await fetchLocal() },
