@@ -1,4 +1,6 @@
-# menubar-usage
+<p align="center"><img src="docs/icon.png" alt="MenuBarUsage icon" width="128"></p>
+
+# MenuBarUsage
 
 A macOS menu bar app for CPU, memory, Grok, and Antigravity usage. It has no Dock icon and no main window. Click the status item to open the panel, and quit from that panel.
 
