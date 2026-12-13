@@ -295,6 +295,7 @@ final class AntigravityNet: @unchecked Sendable {
     }()
 }
 
+
 // MARK: - Direct cloud API fallback
 
 enum AntigravityDirectResult: Equatable {
@@ -305,10 +306,14 @@ enum AntigravityDirectResult: Equatable {
     case noCredential
 }
 
-/// Queries cloudcode-pa.googleapis.com directly when Antigravity's local
-/// language server is not running. Read-only against Antigravity's token.
+/// Queries aicode.googleapis.com for quota when Antigravity's local language
+/// server is not running. The AI Code FetchQuotaStatus RPC returns both the
+/// Gemini Models and Claude and GPT groups (5-hour and weekly). Read-only
+/// against Antigravity's token; the call is a single unary gRPC over HTTPS.
 enum AntigravityDirectClient {
-    static let endpoint = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+    /// gRPC method Antigravity's language server uses for Gemini + 3P quota.
+    static let endpoint =
+        "https://aicode.googleapis.com/google.gca.aicode.v1alpha.PredictionService/FetchQuotaStatus"
 
     static func fetch(now: Date = Date()) async -> AntigravityDirectResult {
         let raw: String
@@ -323,28 +328,198 @@ enum AntigravityDirectClient {
         }
         guard let url = URL(string: endpoint) else { return .unavailable }
 
+        // Unary gRPC frame: 1-byte compressed flag + 4-byte big-endian length + protobuf.
+        // FetchQuotaStatusRequest is empty for personal Antigravity accounts.
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
+        request.setValue("trailers", forHTTPHeaderField: "TE")
+        request.setValue("identity", forHTTPHeaderField: "grpc-accept-encoding")
         request.setValue("antigravity", forHTTPHeaderField: "User-Agent")
-        request.httpBody = Data("{}".utf8)
+        request.httpBody = AntigravityGRPC.frame(Data())
 
         do {
             let (data, response) = try await AntigravityNet.shared.session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .unavailable }
-            if http.statusCode == 401 {
+            let grpcStatus = http.value(forHTTPHeaderField: "grpc-status").flatMap(Int.init) ?? 0
+            if http.statusCode == 401 || grpcStatus == 16 {
                 AntigravityKeychainReader.shared.invalidate()
                 await AntigravityOAuth.shared.forget()
                 return .noCredential
             }
-            guard http.statusCode == 200, data.count <= 1_048_576,
-                  let pools = AntigravityParser.pools(from: data)
+            guard http.statusCode == 200, grpcStatus == 0,
+                  data.count <= 1_048_576,
+                  let message = AntigravityGRPC.unframe(data),
+                  let pools = AntigravityFetchQuotaStatus.pools(from: message), !pools.isEmpty
             else { return .unavailable }
             return .pools(pools)
         } catch {
             return .unavailable
         }
+    }
+}
+
+// MARK: - Minimal gRPC framing
+
+enum AntigravityGRPC {
+    static func frame(_ message: Data) -> Data {
+        var out = Data(capacity: 5 + message.count)
+        out.append(0) // uncompressed
+        var length = UInt32(message.count).bigEndian
+        withUnsafeBytes(of: &length) { out.append(contentsOf: $0) }
+        out.append(message)
+        return out
+    }
+
+    /// First uncompressed data frame. Ignores trailers that may follow.
+    static func unframe(_ data: Data) -> Data? {
+        guard data.count >= 5, data[data.startIndex] == 0 else { return nil }
+        let length = data.withUnsafeBytes { buf -> UInt32 in
+            buf.loadUnaligned(fromByteOffset: 1, as: UInt32.self).bigEndian
+        }
+        guard length <= 1_048_576, data.count >= 5 + Int(length) else { return nil }
+        let start = data.index(data.startIndex, offsetBy: 5)
+        let end = data.index(start, offsetBy: Int(length))
+        return data[start..<end]
+    }
+}
+
+// MARK: - FetchQuotaStatus protobuf to pools
+
+/// Decodes google.gca.aicode.v1alpha.FetchQuotaStatusResponse enough to read
+/// the nested QuotaSummary groups. Field layout matches Antigravity's language
+/// server (verified live): response field 2 = QuotaSummary, whose field 2
+/// entries are groups with field 3 buckets.
+enum AntigravityFetchQuotaStatus {
+    static func pools(from message: Data) -> [AntigravityPool]? {
+        guard let summary = Proto.fields(in: message).first(where: { $0.number == 2 && $0.wire == .bytes })?.bytes else {
+            return nil
+        }
+        var pools: [AntigravityPool] = []
+        let groupMessages = Proto.fields(in: summary).filter { $0.number == 2 && $0.wire == .bytes }.map(\.bytes)
+        for (index, groupData) in groupMessages.enumerated() {
+            let fields = Proto.fields(in: groupData)
+            let rawName = fields.first(where: { $0.number == 1 && $0.wire == .bytes }).flatMap { String(data: $0.bytes, encoding: .utf8) } ?? ""
+            let names = AntigravityParser.displayNames(rawName, index: index)
+            var pool = AntigravityPool(id: names.id, name: names.name, shortName: names.short)
+            for bucketData in fields.filter({ $0.number == 3 && $0.wire == .bytes }).map(\.bytes) {
+                let bucketFields = Proto.fields(in: bucketData)
+                let bucketId = bucketFields.first(where: { $0.number == 1 && $0.wire == .bytes }).flatMap { String(data: $0.bytes, encoding: .utf8) }
+                let windowText = bucketFields.first(where: { $0.number == 4 && $0.wire == .bytes }).flatMap { String(data: $0.bytes, encoding: .utf8) }
+                guard let window = window(bucketId: bucketId, window: windowText) else { continue }
+                let remaining = bucketFields.first(where: { $0.number == 5 && $0.wire == .fixed32 }).map { Float(bitPattern: $0.fixed32) }.map(Double.init)
+                let resetField = bucketFields.first(where: { $0.number == 7 && $0.wire == .bytes })
+                let reading = AntigravityBucket(
+                    window: window,
+                    percentUsed: AntigravityParser.percentUsed(remaining: remaining, hasReset: resetField != nil),
+                    resetsAt: resetField.flatMap { timestamp($0.bytes) }
+                )
+                switch window {
+                case .fiveHour where pool.fiveHour == nil: pool.fiveHour = reading
+                case .weekly where pool.weekly == nil: pool.weekly = reading
+                default: break
+                }
+            }
+            if pool.fiveHour != nil || pool.weekly != nil {
+                pools.append(pool)
+            }
+        }
+        return pools.isEmpty ? nil : pools
+    }
+
+    private static func window(bucketId: String?, window: String?) -> AntigravityWindow? {
+        let w = (window ?? "").lowercased()
+        let id = (bucketId ?? "").lowercased()
+        if w == "5h" || id.hasSuffix("-5h") { return .fiveHour }
+        if w == "weekly" || id.hasSuffix("-weekly") { return .weekly }
+        return nil
+    }
+
+    private static func timestamp(_ data: Data) -> Date? {
+        var seconds: Int64?
+        for field in Proto.fields(in: data) where field.number == 1 && field.wire == .varint {
+            seconds = Int64(bitPattern: field.varint)
+        }
+        guard let seconds, seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(seconds))
+    }
+}
+
+/// Tiny protobuf wire reader. Only the field types this call needs.
+enum Proto {
+    enum Wire {
+        case varint
+        case fixed64
+        case bytes
+        case fixed32
+    }
+
+    struct Field {
+        var number: Int
+        var wire: Wire
+        var varint: UInt64 = 0
+        var fixed32: UInt32 = 0
+        var fixed64: UInt64 = 0
+        var bytes: Data = Data()
+    }
+
+    static func fields(in data: Data) -> [Field] {
+        var fields: [Field] = []
+        var i = data.startIndex
+        while i < data.endIndex {
+            guard let (key, next) = varint(data, at: i) else { break }
+            i = next
+            let number = Int(key >> 3)
+            let wire = Int(key & 0x7)
+            guard number > 0 else { break }
+            switch wire {
+            case 0:
+                guard let (value, after) = varint(data, at: i) else { return fields }
+                fields.append(Field(number: number, wire: .varint, varint: value))
+                i = after
+            case 1:
+                guard data.distance(from: i, to: data.endIndex) >= 8 else { return fields }
+                let offset = data.distance(from: data.startIndex, to: i)
+                let value = data.withUnsafeBytes { buf -> UInt64 in
+                    buf.loadUnaligned(fromByteOffset: offset, as: UInt64.self)
+                }
+                fields.append(Field(number: number, wire: .fixed64, fixed64: value))
+                i = data.index(i, offsetBy: 8)
+            case 2:
+                guard let (length, after) = varint(data, at: i), length <= 1_048_576 else { return fields }
+                i = after
+                guard let end = data.index(i, offsetBy: Int(length), limitedBy: data.endIndex),
+                      data.distance(from: i, to: end) == Int(length) else { return fields }
+                fields.append(Field(number: number, wire: .bytes, bytes: Data(data[i..<end])))
+                i = end
+            case 5:
+                guard data.distance(from: i, to: data.endIndex) >= 4 else { return fields }
+                let offset = data.distance(from: data.startIndex, to: i)
+                let value = data.withUnsafeBytes { buf -> UInt32 in
+                    buf.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+                }
+                fields.append(Field(number: number, wire: .fixed32, fixed32: value))
+                i = data.index(i, offsetBy: 4)
+            default:
+                return fields
+            }
+        }
+        return fields
+    }
+
+    private static func varint(_ data: Data, at start: Data.Index) -> (UInt64, Data.Index)? {
+        var value: UInt64 = 0
+        var shift = 0
+        var i = start
+        while i < data.endIndex, shift <= 63 {
+            let byte = data[i]
+            i = data.index(after: i)
+            value |= UInt64(byte & 0x7F) << shift
+            if byte & 0x80 == 0 { return (value, i) }
+            shift += 7
+        }
+        return nil
     }
 }
 
